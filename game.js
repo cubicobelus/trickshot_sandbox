@@ -4965,6 +4965,8 @@
   ];
   const AT_LASER = [{ id: "laser", name: "Laser", need: 30, fx: { spread: 0.8, spreadAds: 0.95 }, text: "A tighter spread from the hip" }];
   const AT_BIPOD = [{ id: "bipod", name: "Bipod", need: 35, fx: { bipod: 0.45, ads: 1.08 }, text: "Far steadier while crouched (the slide key), a touch slower to aim" }];
+  const AT_DRUM = { id: "akdrum", name: "Drum", need: 70, fx: { mag: 2, reload: 1.3, ads: 1.1 }, text: "Twice the rounds, a slow reload and a heavier gun" };
+  const AT_SHORTBAR = { id: "shortbar", name: "Short barrel", need: 30, fx: { ads: 0.8, spread: 1.1 }, text: "Aims 20% faster, a little looser from the hip" };
   const CHOKE = { id: "choke", name: "Choke", need: 20, fx: { spread: 0.75, spreadAds: 0.8 }, text: "A tighter pattern at range" };
   const PIN_SIGHT = { id: "pin", name: "Pin sight", need: 15, fx: { ads: 0.85, spreadAds: 0.6 }, text: "Aims faster and truer" };
   const ATTACHMENTS = {
@@ -4976,12 +4978,16 @@
         { id: "stock-heavy", name: "Heavy stock", need: 65, fx: { recoil: 0.85, ads: 1.1 }, text: "Steadier, slower to aim" }],
     },
     ar: { optic: [AT_REDDOT, AT_SCOPE2], muzzle: [SUPPRESSOR, { id: "comp", name: "Compensator", need: 55, fx: { recoil: 0.85 }, text: "15% less recoil" }], barrel: AT_BARRELS, grip: AT_GRIPS, mag: AT_MAGS, sights: AT_LASER },
-    ak: { optic: [AT_REDDOT, AT_SCOPE2], muzzle: [SUPPRESSOR, { id: "comp", name: "Compensator", need: 55, fx: { recoil: 0.85 }, text: "15% less recoil" }], barrel: AT_BARRELS, grip: AT_GRIPS, mag: AT_MAGS, sights: AT_LASER },
+    ak: { optic: [AT_REDDOT, AT_SCOPE2], muzzle: [SUPPRESSOR, AT_BRAKE], barrel: AT_BARRELS, grip: AT_GRIPS, mag: [AT_MAGS[0], AT_DRUM], sights: AT_LASER },   // hard-hitting and kicky: a brake to tame it, a drum for the rounds
     smg: { optic: [AT_REDDOT], muzzle: [SUPPRESSOR, { id: "comp", name: "Compensator", need: 55, fx: { recoil: 0.85 }, text: "15% less recoil" }], barrel: AT_BARRELS, grip: AT_GRIPS, mag: AT_MAGS, sights: AT_LASER },
     dmr: { optic: [AT_REDDOT, AT_SCOPE2, AT_SCOPE4], muzzle: [SUPPRESSOR, AT_BRAKE], grip: AT_GRIPS, mag: AT_MAGS, bipod: AT_BIPOD },
-    burst: { optic: [AT_REDDOT, AT_SCOPE2], muzzle: [SUPPRESSOR, { id: "comp", name: "Compensator", need: 55, fx: { recoil: 0.85 }, text: "15% less recoil" }], barrel: AT_BARRELS, grip: AT_GRIPS, mag: AT_MAGS, sights: AT_LASER },
+    burst: { optic: [AT_REDDOT, AT_SCOPE2, AT_SCOPE4], muzzle: [SUPPRESSOR, { id: "comp", name: "Compensator", need: 55, fx: { recoil: 0.85 }, text: "15% less recoil" }], barrel: [AT_SHORTBAR, AT_BARRELS[1]], grip: AT_GRIPS, mag: AT_MAGS, sights: AT_LASER },   // controlled bursts, precise: a short quick barrel, the 4x
     lmg: { optic: [AT_REDDOT, AT_SCOPE2, AT_SCOPE4], muzzle: [SUPPRESSOR, AT_BRAKE], grip: AT_GRIPS, mag: [{ id: "drum", name: "Big drum", need: 40, fx: { mag: 1.5, reload: 1.15 }, text: "A bigger drum: 150 rounds, slower reload" }], bipod: AT_BIPOD },
-    crossbow: { optic: [AT_REDDOT, AT_SCOPE2, AT_SCOPE4] },
+    crossbow: {
+      optic: [AT_REDDOT, AT_SCOPE2, AT_SCOPE4],
+      stock: [{ id: "xstock", name: "Heavy stock", need: 50, fx: { recoil: 0.8, spreadAds: 0.85, ads: 1.1 }, text: "Steadier and truer when aimed, slower to aim" }],
+      mag: [{ id: "lever", name: "Cocking lever", need: 30, fx: { reload: 0.7 }, text: "Re-cocks 30% faster" }],
+    },
     launcher: {
       mag: [{ id: "lbig", name: "Extra grenades", need: 30, fx: { mag: 1.5, reload: 1.15 }, text: "Six grenades, a slower reload" },
         { id: "lquick", name: "Quick loader", need: 60, fx: { reload: 0.7 }, text: "Reloads 30% faster" }],
@@ -5071,7 +5077,7 @@
     dmr: { muzzle: [-0.79, 0.012, 0.0145, 0.3], optic: [0.0, 0.062], under: [-0.36, -0.018], mag: [-0.06, 0, 0, 0.034, 0.075] },
     burst: { muzzle: [-0.66, 0.014, 0.0155, 0.26], optic: [0.0, 0.063], under: [-0.30, -0.014], mag: [-0.075, 0, 0, 0.03, 0.066] },
     lmg: { muzzle: [-0.86, 0.012, 0.0185, 0.3], optic: [0.02, 0.067], under: [-0.40, -0.021] },
-    crossbow: { optic: [0.0, 0.047] },
+    crossbow: { optic: [0.0, 0.047], butt: [0.54, -0.01, 0.08, 0.2], side: [0.025, 0.012, -0.02] },
     launcher: { under: [-0.12, -0.043], left: [-0.03, 0, 0] },
     rpg: { optic: [0.12, 0.05], under: [-0.2, -0.05] },
     pistol: { muzzle: [-0.21, 0.034, 0.016, 0.13], under: [-0.1, -0.027], mag: [-0.06, 0, 0, 0.03, 0.045] },
@@ -5082,7 +5088,7 @@
     sawed: { muzzle: [-0.35, 0.02, 0.0165, 0.1] },
     combat: { muzzle: [-0.64, 0.022, 0.0165, 0.2], optic: [0.0, 0.047] },
     mpistol: { muzzle: [-0.17, 0.02, 0.0095, 0.1] },
-    bow: {},
+    bow: { sight: [-0.03, 0.06, -0.03, 1] },
   };
   const AV_MOUNT = {
     rifle: { muzzle: [-1.0, 0.01, 0.022, 0.32], butt: [0.3, -0.02, 0.1, 0.2] },   // (these models have no separate magazine, so mag is in the gun's space)
@@ -5093,7 +5099,7 @@
     dmr: { muzzle: [-1.1, 0.005, 0.014, 0.26], optic: [-0.1, 0.0425], under: [-0.6, -0.0425], mag: [-0.19, -0.15, 0, 0.03, 0.05] },
     burst: { muzzle: [-0.875, 0.005, 0.013, 0.24], optic: [-0.05, 0.0425], under: [-0.45, -0.0425], mag: [-0.24, -0.2, 0, 0.03, 0.05] },
     lmg: { muzzle: [-1.0, 0.005, 0.015, 0.26], optic: [-0.05, 0.05], under: [-0.55, -0.05] },
-    crossbow: { optic: [-0.1, 0.0425] },
+    crossbow: { optic: [-0.1, 0.0425], butt: [0.4, 0, 0.09, 0.2], side: [0.03, 0.02, -0.1] },
     launcher: { under: [-0.2, -0.07], left: [-0.0325, 0, -0.1] },
     rpg: { optic: [0.0, 0.07], under: [-0.2, -0.07] },
     pistol: { muzzle: [-0.29, 0.02, 0.02, 0.13], under: [-0.17, -0.05], mag: [-0.149, 0.018, 0.2, 0.045, 0.06] },
@@ -5104,7 +5110,7 @@
     sawed: { muzzle: [-0.55, 0.02, 0.025, 0.1] },
     combat: { muzzle: [-0.975, 0.02, 0.03, 0.2], optic: [-0.1, 0.05] },
     mpistol: { muzzle: [-0.29, 0.02, 0.02, 0.13] },
-    bow: {},
+    bow: { sight: [-0.04, 0.1, -0.05, 1.8] },
   };
   // a laser's beam: thick and bright by the gun, thinner and fainter further out until it is gone (the materials are shared)
   const AT_BEAM_SEGS = 14, AT_BEAM_LEN = 0.55;
@@ -5133,8 +5139,30 @@
       add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], zc, HP);
       for (const f of [0.2, 0.8]) add(new THREE.CylinderGeometry(r * 1.08, r * 1.08, 0.012, 14), AT_RUBBER, 0, mz[1], zc - len / 2 + len * f, HP);
     }
+    if (mz && ids.includes("shortbar")) {   // a cut-down barrel: a stubby shroud with a flared flash hider, and no sleeve past the muzzle
+      const len = Math.min(0.09, mz[3] * 0.4), r = Math.max(mz[2] * 1.5, 0.02);
+      add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], mz[0] + len / 2 - 0.005, HP);
+      add(new THREE.CylinderGeometry(r * 1.25, r, 0.02, 14), AT_RUBBER, 0, mz[1], mz[0] - 0.015, HP);
+      for (const dz of [0.25, 0.7]) add(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.006, 14), AT_RUBBER, 0, mz[1], mz[0] + len * dz, HP);
+    }
     for (const id of ids) {
-      if ((id === "suppressor" || id === "ionizer") && mz) {   // a can twice the barrel's width, from the muzzle forward
+      if (id === "pin" && M.sight) {   // a sight frame off the left of the riser: a bracket, a ring and three pins at different heights
+        const [x, y, z, k] = M.sight;
+        add(bevelBox(0.03 * k, 0.008 * k, 0.01 * k), AT_STEEL, x + 0.01 * k, y - 0.02 * k, z);
+        add(new THREE.TorusGeometry(0.016 * k, 0.0025 * k, 6, 18), AT_STEEL, x - 0.005 * k, y + 0.008 * k, z);
+        for (const [i, py] of [[-1, 0.012], [0, 0.0], [1, -0.012]]) {
+          add(bevelBox(0.0025 * k, 0.003 * k, 0.012 * k), i === 0 ? AT_DOT : AT_BRASS, x - 0.005 * k + i * 0.004 * k, y + 0.008 * k + py * k, z - 0.004 * k);
+        }
+      } else if (id === "lever" && M.side) {   // a cocking lever on the right side: a pivot and an arm swung back with a knob
+        const [x, y, z] = M.side;
+        add(new THREE.CylinderGeometry(0.01, 0.01, 0.01, 10), AT_STEEL, x + 0.004, y, z, 0).rotation.z = HP;
+        add(bevelBox(0.008, 0.012, 0.13), AT_STEEL, x + 0.009, y, z + 0.06);
+        add(new THREE.SphereGeometry(0.012, 8, 8), AT_RUBBER, x + 0.012, y, z + 0.13);
+      } else if (id === "xstock" && M.butt) {   // a thick block round the butt with a raised cheek piece
+        const [zBack, yc, h, len] = M.butt;
+        add(bevelBox(0.07, h * 1.3, len * 0.8), AT_RUBBER, 0, yc, zBack - 0.02 - len * 0.4);
+        add(bevelBox(0.05, 0.022, len * 0.5), AT_RUBBER, 0, yc + h * 0.65 + 0.008, zBack - 0.02 - len * 0.55);
+      } else if ((id === "suppressor" || id === "ionizer") && mz) {   // a can twice the barrel's width, from the muzzle forward
         const r = Math.max(mz[2] * 1.9, 0.024), len = mz[3];
         add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], mz[0] - len / 2, HP);
         add(new THREE.CylinderGeometry(r * 0.45, r * 0.45, 0.004, 10), AT_RUBBER, 0, mz[1], mz[0] - len - 0.002, HP);
@@ -5240,6 +5268,12 @@
     g.position.set(0, y, z); g.rotation.x = tilt;
     const add = (geo, mat, py) => { const m = new THREE.Mesh(geo, mat); m.position.y = py; g.add(m); };
     if (ids.includes("extmag")) { add(bevelBox(w, 0.06, d), AT_STEEL, -0.03); add(bevelBox(w + 0.006, 0.012, d + 0.008), AT_STEEL, -0.064); }   // the extra length and a base plate
+    else if (ids.includes("akdrum")) {   // a round drum under the receiver, its axis across the gun, with a hub and two rims
+      const r = d * 1.15, dm = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w * 2.4, 20), AT_STEEL);
+      dm.rotation.z = Math.PI / 2; dm.position.y = -0.045; g.add(dm);
+      for (const sx of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.97, 0.004, 6, 20), AT_RUBBER); rim.rotation.y = Math.PI / 2; rim.position.set(sx * w * 1.2, -0.045, 0); g.add(rim); }
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.4, w * 2.6, 12), AT_RUBBER); hub.rotation.z = Math.PI / 2; hub.position.y = -0.045; g.add(hub);
+    }
     else if (ids.includes("fastmag")) add(bevelBox(0.012, 0.026, 0.004), AT_RUBBER, -0.013);   // a pull tab
     else return null;
     return g;
@@ -8037,7 +8071,7 @@
     const tf = elapsedTime - (w.lastFiredAt === undefined ? -99 : w.lastFiredAt), clamp = (x) => Math.min(Math.max(x, 0), 1);
     const spring = (t) => (t < 0.03 ? 1 - t / 0.03 : -0.2 * Math.exp(-(t - 0.03) * 14) * Math.sin((t - 0.03) * 44));   // snaps forward, overshoots, settles
     let d = 1;
-    if (reload.active && reload.weapon === "crossbow") d = easeInOut(clamp((reload.elapsed - 0.15) / 0.6));
+    if (reload.active && reload.weapon === "crossbow") { const rs = w.reload.time / (WEAPON_BASE.crossbow.reload.time || 1.1); d = easeInOut(clamp((reload.elapsed / rs - 0.15) / 0.6)); }   // (a cocking lever speeds the draw up with the reload)
     else if (w.ammo <= 0 && !SETTINGS.unlimitedAmmo) d = tf < 0.6 ? spring(tf) : 0;
     else if (tf < 0.95) d = tf < 0.35 ? spring(tf) : easeInOut(clamp((tf - 0.35) / 0.55));   // (unlimited ammo: it draws itself again)
     if (Math.abs(d - w.drawNow) > 0.002) { w.drawNow = d; setCrossbowDraw(d); }

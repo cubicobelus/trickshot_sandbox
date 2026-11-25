@@ -2097,6 +2097,25 @@ def test_attach_extras(browser, base):
             shown[gun + "/" + opt] = page.evaluate("(g) => { const a = window.__dbg.WEAPONS[g].atGroup; let n = 0; if (a) a.traverse((o) => { if (o.isMesh) n++; }); return n; }", gun)
             page.click(f'#attach-slots .at-opt[data-opt="{opt}"]')   # (off again)
         check("each of them shows on the gun when fitted (slugs, extra grenades, quick loaders, lasers, a capacitor, a suppressor on both dual guns)", all(n > 0 for n in shown.values()) and shown["dual/suppressor"] >= 4, str(shown))
+        shown2 = {}
+        for gun, opt in (("ak", "akdrum"), ("burst", "shortbar"), ("crossbow", "lever"), ("crossbow", "xstock"), ("sawed", "choke"), ("combat", "choke"), ("shotgun", "choke"), ("bow", "pin")):
+            page.click(f'#attach-guns button[data-gun="{gun}"]')
+            page.click(f'#attach-slots .at-opt[data-opt="{opt}"]')
+            shown2[gun + "/" + opt] = page.evaluate("""(g) => { const W = window.__dbg.WEAPONS[g]; let n = 0; if (W.atGroup) W.atGroup.traverse((o) => { if (o.isMesh) n++; }); if (W.magAt) W.magAt.traverse((o) => { if (o.isMesh) n++; }); return n; }""", gun)
+            page.click(f'#attach-slots .at-opt[data-opt="{opt}"]')   # (off again)
+        check("the drum, short barrel, cocking lever, heavy crossbow stock, chokes and pin sight each add parts when fitted", all(n > 0 for n in shown2.values()), str(shown2))
+        check("the AK has no compensator or fast magazine any more, the burst rifle no long barrel but a 4x scope",
+              not has("ak", "comp") and not has("ak", "fastmag") and has("ak", "brake") and has("ak", "akdrum") and not has("burst", "longbarrel") and has("burst", "shortbar") and has("burst", "optic-4x") and has("ar", "comp") and has("ar", "fastmag"))
+        page.evaluate("""() => localStorage.setItem('tsb-settings', JSON.stringify({attach: {ak: {muzzle: 'comp', mag: 'fastmag'}, burst: {barrel: 'longbarrel'}}}))""")
+        page.reload()
+        page.wait_for_timeout(300)
+        left = page.evaluate("() => JSON.stringify(window.__dbg.SETTINGS.attach || {})")
+        page.click("#attach-open")
+        fit = []
+        for g in ("ak", "burst"):
+            page.click(f'#attach-guns button[data-gun="{g}"]')
+            fit += page.eval_on_selector_all('#attach-slots .at-opt[data-opt].active', "els => els.map(e => e.dataset.opt).filter((o) => o && !o.startsWith('skin'))")
+        check("an old save with the removed options fitted loads without them", not fit and "comp" not in left and "fastmag" not in left and "longbarrel" not in left, left + " " + str(fit))
         page.click("#attach-close")
         needs = page.evaluate("""() => { const A = window.__dbg.ATTACHMENTS; const f = (g, id) => Object.values(A[g]).flat().find((o) => o.id === id); return [f("ar", "reddot"), f("lmg", "optic-4x")].map((o) => [o.baseNeed, o.need]); }""")
         check("every unlock costs about 55% (a 10-hit option needs 5, a 90-hit one 50)", needs == [[10, 5], [90, 50]], str(needs))
