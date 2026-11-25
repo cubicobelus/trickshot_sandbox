@@ -12961,7 +12961,7 @@
       { title: "Slide", text: () => (SETTINGS.autoSprint ? "Run" : "Hold " + keyOf("sprint") + " to run") + ", then hold " + keyOf("slide") + " to slide: it keeps your speed, and a hit while sliding is another trick.", done: () => tutDelta("slides") >= 1 },
       { title: "Jump pad", text: "Run onto a jump pad, the round plates on the floor. A hit on the way up adds LAUNCHED to AIR.", done: () => tutDelta("padLaunches") >= 1 },
       { title: "Trickshot", text: "Now stack them for a 3x shot: off a pad, mid-slide, a spin in the air, a far or a small target. Each trick multiplies the others.", done: () => tut.lastHit && tut.lastHit.mult >= 3 },
-    ], end: ["That's the basics", "Next: Score Attack is 1:00 to score as much as you can. Movement, Trickshots, Grenades, Map features, Guns and Modes are more chapters under Training in the menu.\nThe menu now has every gun and grenade, the maps, Attachments, and Multiplayer > Practice with bots."] },
+    ], end: ["That's the basics", "Next: Score Attack is 1:00 to score as much as you can. Movement, Trickshots, Grenades, Map features, Guns and Modes are more chapters under Training in the menu.\nThe menu now has every gun and grenade, the maps, Attachments, and Versus > Practice vs bots."] },
     { id: "movement", name: "Movement", map: "arena", blurb: "Bunnyhops, wall bounces, the grapple and keeping your speed.", steps: [
       { title: "Bunnyhop", text: () => "Press " + keyOf("jump") + " again the moment you land to keep your speed. Three in a row is BUNNY HOP.", done: () => tutDelta("bhops") >= 2 },
       { title: "Wall bounce", text: () => "Run at a wall, jump, and press " + keyOf("jump") + " again as you reach it to kick off it.", done: () => tutDelta("wallBounces") >= 1 },
@@ -13009,8 +13009,8 @@
         },
         text: () => { const a = tut.sa, n = tutDelta("hits") - a.h0; return "Hit 5 targets within 20 seconds. " + n + "/5" + (n > 0 ? ", " + Math.max(0, 20 - a.t).toFixed(1) + " s left" : ", the clock starts on your first hit") + ".\nScore Attack in the menu is 1:00 of this, going for a high score."; },
         done: () => tutDelta("hits") - tut.sa.h0 >= 5 },
-      { title: "Practice with bots", read: true, text: "Multiplayer > Practice with bots plays against computer players, offline. Modes: Deathmatch, Team Deathmatch, King of the Hill, Capture the flag, Battle royale and Gun game.", done: () => false },
-      { title: "Online rooms", read: true, text: "Under Multiplayer, host a room or join one with its code to play with friends. Online play is experimental.", done: () => false },
+      { title: "Practice with bots", read: true, text: "Versus > Practice vs bots plays against computer players, offline. Modes: Deathmatch, Team Deathmatch, King of the Hill, Capture the flag, Battle royale and Gun game.", done: () => false },
+      { title: "Online rooms", read: true, text: "Under Versus, host a room or join one with its code to play with friends. Online play is experimental.", done: () => false },
       { title: "Records and replays", read: true, text: () => "Every map keeps your records (hold " + keyOf("leaderboard") + " in play to see them) and your best shot replay. The menu also has Stats, Achievements and Challenges.", done: () => false },
     ], end: ["Modes done", "That's every chapter. Pick a mode, pick a map and play."] },
   ];

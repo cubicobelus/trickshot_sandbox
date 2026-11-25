@@ -427,7 +427,7 @@ def test_erase(browser, base):
 
 
 def start_practice(page, mode=None, map_id=None, bots=None, level=None, limit=None):
-    """Open the practice window (from the Multiplayer tab), set what's asked, and press Start."""
+    """Open the practice window (from the Versus tab), set what's asked, and press Start."""
     if mode == "range":   # the range is started from the single player menu
         page.click('#mode-tabs .tab[data-mode="solo"]')
         page.click("#range-start")
@@ -458,7 +458,7 @@ def test_bots(browser, base):
     """Practice vs bots: an offline deathmatch room with AI players."""
     page, errors = open_page(browser, base + "/index.html")
     page.click('#mode-tabs .tab[data-mode="mp"]')
-    check("the loadout picker shows on the Multiplayer tab too", page.is_visible("#loadout"))
+    check("the loadout picker shows on the Versus tab too", page.is_visible("#loadout"))
     start_practice(page, bots=2, level="hard")
     page.wait_for_timeout(300)
     names = page.eval_on_selector_all("#mp-players li", "els => els.map(e => e.textContent)")
