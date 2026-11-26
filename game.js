@@ -10599,15 +10599,15 @@
   const BOT_LEVELS = {
     easy:   { react: 0.65, err: 5.0, turn: 3.0, head: 0.06, speed: 5.0, burst: [2, 4], pause: [0.8, 1.6] },
     medium: { react: 0.40, err: 3.0, turn: 4.8, head: 0.14, speed: 5.9, burst: [3, 6], pause: [0.4, 1.0] },
-    hard:   { react: 0.22, err: 1.6, turn: 7.5, head: 0.24, speed: 6.6, burst: [4, 8], pause: [0.2, 0.55] },
+    hard:   { react: 0.17, err: 1.3, turn: 8.5, head: 0.3, speed: 6.6, burst: [4, 8], pause: [0.2, 0.55] },
   };
   // hop: hops a second while strafing in a fight
-  BOT_LEVELS.easy.hop = 0; BOT_LEVELS.medium.hop = 0.12; BOT_LEVELS.hard.hop = 0.3;
+  BOT_LEVELS.easy.hop = 0; BOT_LEVELS.medium.hop = 0.12; BOT_LEVELS.hard.hop = 0.45;
   // sprint: the speed bonus a bot takes while it is travelling (to a target, a flag, the hill, a perch) and not in a burst of fire; it walks in a fight
   BOT_LEVELS.easy.sprint = 1.15; BOT_LEVELS.medium.sprint = 1.25; BOT_LEVELS.hard.sprint = 1.3;
   // lag: how far behind a moving target a bot's aim trails, in seconds. A shot misses by (the target's sideways speed x this x a random share), so
   // standing still or running straight at a bot is easy to hit, strafing is hard, and flat-out strafing and jumping is only rarely hit
-  BOT_LEVELS.easy.lag = 0.30; BOT_LEVELS.medium.lag = 0.20; BOT_LEVELS.hard.lag = 0.13;
+  BOT_LEVELS.easy.lag = 0.30; BOT_LEVELS.medium.lag = 0.20; BOT_LEVELS.hard.lag = 0.085;
   BOT_LEVELS.dummy = { react: 9999, err: 90, turn: 0, head: 0, speed: 0, burst: [1, 1], pause: [99, 99], hop: 0 };   // the range: stands still, never fires
   const BOT_PREFER = { rifle: 34, ar: 18, ak: 18, shotgun: 7, pistol: 14, smg: 11, dmr: 28, burst: 24, lmg: 20, crossbow: 32, revolver: 16, dual: 9, railgun: 40, minigun: 18, sawed: 5, combat: 8, mpistol: 9, bow: 30, knife: 1.6 };   // the distance each gun likes to fight at (the knife: right up close)
   // What a mode asks of its bots, on top of their level (L3). Hill bots defend the hill harder: on it they react and aim a fifth better.
