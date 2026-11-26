@@ -8979,7 +8979,7 @@
     peer: null, hostConn: null, conns: new Map(),
     id: null, code: "", sub: "race", pendingSub: "race",
     map: "arena", pendingMap: "arena",
-    teams: false, limit: 15, pendingTeams: false, pendingLimit: 15, botCount: 0,   // team deathmatch, and first to this many kills (0 = no limit)
+    fill: 0, fillLevel: "medium", pendingFill: 0, pendingFillLevel: "medium", teams: false, limit: 15, pendingTeams: false, pendingLimit: 15, botCount: 0,   // team deathmatch, and first to this many kills (0 = no limit)
     rules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false }, pendingRules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: true },   // the host's match rules
     br: false, pendingBr: false, zc: [0, 0],   // battle royale: one life, and a safe zone that closes in (its centre; its size comes from the round clock)
     ctf: false, pendingCtf: false, flags: [{ s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }, { s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }], caps: [0, 0],   // capture the flag: each flag (s: 0 home, 1 carried, 2 dropped; where; who has it; the drop timer) and the captures
@@ -9041,6 +9041,7 @@
   const cleanRules = (r) => ({ lowGrav: !!(r && r.lowGrav), oneShot: !!(r && r.oneShot), headOnly: !!(r && r.headOnly), fastResp: !!(r && r.fastResp), siphon: !!(r && r.siphon),
     nades: r && Array.isArray(r.nades) ? THROW_KINDS.filter((k) => r.nades.includes(k)) : THROW_KINDS.slice() });   // the throwables the room allows (all, unless the host switched some off)
   const siphonDefault = (modeId) => modeId === "dm" || modeId === "koth" || modeId === "gungame" || modeId === "br";   // on by default everywhere but the team modes (and the race and range, where nobody fights)
+  function chooseFill(n, level) { net.pendingFill = FILL_CHOICES.includes(n) ? n : 0; net.pendingFillLevel = BOT_LEVEL_IDS.includes(level) ? level : "medium"; }
   function chooseRules(r) { net.pendingRules = cleanRules(r); }
   const RULE_NAMES = [["lowGrav", "low gravity"], ["oneShot", "one-shot kills"], ["headOnly", "headshots only"], ["fastResp", "fast respawn"], ["siphon", "siphon"]];
   const THROW_NAMES = { frag: "frag", sticky: "sticky", smoke: "smoke", flash: "flash", pack: "blast pack" };
@@ -9574,13 +9575,14 @@
         color: Number.isInteger(raw.color) && raw.color >= 0 && raw.color <= 0xffffff ? raw.color : 0xa0a0a8,
         score: num(raw.score), kills: num(raw.kills), deaths: num(raw.deaths), hill: Math.max(0, num(raw.hill)), gg: Math.max(0, Math.min(num(raw.gg), 12)), caps: Math.max(0, Math.min(num(raw.caps), 99)), at: typeof raw.at === "string" && AT_CODE_OK.test(raw.at) ? raw.at : "", heads: Math.max(0, num(raw.heads)), dmg: Math.max(0, num(raw.dmg)), best: Math.max(0, num(raw.best)), bstreak: Math.max(0, num(raw.bstreak)), alive: raw.alive === true,
         hp: Math.max(0, Math.min(Number.isFinite(raw.hp) ? raw.hp : 100, 100)),
-        team: raw.team === 0 || raw.team === 1 ? raw.team : -1,
+        team: raw.team === 0 || raw.team === 1 ? raw.team : -1, bot: raw.b === 1,
       };
       seen.add(e.id);
       let p = net.players.get(e.id);
       if (!p) { p = makePlayerRecord(e.id, e.name, e.color); net.players.set(e.id, p); }
       const recolored = p.color !== e.color;
       p.name = e.name; p.color = e.color; p.score = e.score; p.kills = e.kills; p.deaths = e.deaths; p.hp = e.hp; p.team = e.team;
+      if (net.role !== "host") p.bot = e.bot;   // (the host knows its own bots)
       if (net.role !== "host") { p.hill = e.hill; p.gg = e.gg; p.caps = e.caps; if (e.id !== net.id) p.at = e.at; p.heads = e.heads; p.dmg = e.dmg; p.best = e.best; p.bstreak = e.bstreak; }
       if (recolored && p.mesh && e.id !== net.id) disposeAvatar(p);   // a new team colour: the model is rebuilt below
       if (e.id !== net.id) {
@@ -10020,7 +10022,7 @@
 
   // ---------------- host logic ----------------
   function boardList() {
-    return [...net.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score, kills: p.kills, deaths: p.deaths, hill: Math.round(p.hill * 10) / 10, gg: p.gg, caps: p.caps, at: p.at, heads: p.heads, dmg: Math.round(p.dmg), best: p.best, bstreak: p.bstreak, alive: p.alive, hp: Math.round(p.hp), team: p.team }));
+    return [...net.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score, kills: p.kills, deaths: p.deaths, hill: Math.round(p.hill * 10) / 10, gg: p.gg, caps: p.caps, at: p.at, heads: p.heads, dmg: Math.round(p.dmg), best: p.best, bstreak: p.bstreak, alive: p.alive, hp: Math.round(p.hp), team: p.team, b: p.bot ? 1 : 0 }));
   }
   function hostSendRaw(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
   function hostBroadcast(m) { hostSendRaw(m); applyEvent(m); }
@@ -10119,6 +10121,8 @@
     updateHillVis();
     net.limit = net.sub === "dm" && !net.range && !net.gungame && !net.br ? net.pendingLimit : 0;
     net.teams = net.teams || net.ctf;
+    net.fill = net.practice || net.pendingSub === "race" ? 0 : net.pendingFill; net.fillLevel = net.pendingFillLevel;
+    hostFillBots();
     let slot = 0;
     for (const q of net.players.values()) {   // teams: you with the first half of the bots in practice, otherwise alternating as people joined
       const was = q.color;
@@ -10151,11 +10155,13 @@
     const color = PLAYER_COLORS.find((c) => !used.has(c)) || PLAYER_COLORS[0];
     const name = String(hello.name || "Player").replace(/[^\w \-]/g, "").trim().slice(0, 14) || "Player";
     const p = makePlayerRecord(conn.peer, name, color);
+    if (net.players.size >= MAX_PLAYERS && !net.practice) { const b = hostBotToDrop(); if (b) hostRemoveBot(b); }   // a person replaces a bot
     if (net.teams) { p.team = teamCount(0) <= teamCount(1) ? 0 : 1; p.color = TEAM_COLORS[p.team]; }
     net.players.set(conn.peer, p);
     ensureAvatar(p);
     conn.send(roundMsg(false));
     hostRespawn(p);
+    hostFillBots();
     hostBroadcastBoard();
   }
 
@@ -10166,7 +10172,44 @@
     disposeAvatar(p);
     net.players.delete(id);
     feedLine("<b>" + esc(p.name) + "</b> left");
+    if (!p.bot) hostFillBots();   // a person gone: a bot takes the slot again (this also broadcasts the board)
     hostBroadcastBoard();
+  }
+
+  // Hosted rooms can fill empty slots with bots ("fill to N players", people counted). Bots run on the host exactly as in practice.
+  // A bot leaves the way a person does (the flag, the hill and the zone count are worked out from the players present each tick).
+  const humanCount = () => [...net.players.values()].filter((q) => !q.bot).length;
+  function hostRemoveBot(p) {
+    disposeAvatar(p);
+    net.players.delete(p.id);
+  }
+  function hostBotToDrop() {   // the bot to remove: from the larger team, so teams stay even
+    const bots = [...net.players.values()].filter((q) => q.bot);
+    if (!bots.length) return null;
+    if (net.teams) {
+      const big = teamCount(0) > teamCount(1) ? 0 : teamCount(1) > teamCount(0) ? 1 : -1;
+      const pick = bots.filter((q) => q.team === big);
+      if (pick.length) return pick[pick.length - 1];
+    }
+    return bots[bots.length - 1];
+  }
+  function hostFillBots() {
+    if (net.practice || net.role !== "host") return;
+    const humans = humanCount();
+    const m = MAPS[net.map], cap = (m && m.maxBots) || 7;
+    const want = net.sub === "race" || net.fill <= 0 ? 0 : Math.max(0, Math.min(net.fill - humans, MAX_PLAYERS - humans, cap));
+    let changed = false;
+    while ([...net.players.values()].filter((q) => q.bot).length > want) { hostRemoveBot(hostBotToDrop()); changed = true; }
+    while ([...net.players.values()].filter((q) => q.bot).length < want) {
+      let i = 0;
+      while (net.players.has("bot" + i)) i++;
+      const p = addBot(i, net.fillLevel);
+      p.botIndex = i;
+      if (net.teams) { p.team = teamCount(0) <= teamCount(1) ? 0 : 1; p.color = TEAM_COLORS[p.team]; disposeAvatar(p); ensureAvatar(p); }
+      hostRespawn(p, true);
+      changed = true;
+    }
+    if (changed) hostBroadcastBoard();
   }
 
   // three finite numbers, each within +-limit, or null (network data is never trusted to be well formed)
@@ -10501,7 +10544,7 @@
       if (net.resultsLeft <= 0) hostStartRound();
     }
     if (net.phase === "play" && net.sub === "dm" && !counting) {
-      if (net.practice) for (let left = dt; left > 0; left -= 0.05) botsThink(Math.min(left, 0.05), now);
+      if (net.practice || net.fill > 0) for (let left = dt; left > 0; left -= 0.05) botsThink(Math.min(left, 0.05), now);
       hostBotBolts(now);
       if (net.koth) hostHillTick(dt);
       if (net.ctf) hostCtfTick(dt);
@@ -11243,9 +11286,10 @@
   ];
   const modeById = (id) => MODES.find((m) => m.id === id) || MODES[1];
   const LIMITS = [5, 10, 15, 25, 50, 0];
+  const FILL_CHOICES = [0, 2, 3, 4, 6, 8];   // "fill with bots to N players" in a hosted room (0 = off)
   const BOT_LEVEL_IDS = ["easy", "medium", "hard"];
   const NO_RULES = { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false };
-  const setup = { practice: { mode: "dm", map: "arena", limit: 15, bots: 3, level: "medium", rules: Object.assign({}, NO_RULES, { siphon: true }) }, host: { mode: "dm", map: "arena", limit: 15, rules: Object.assign({}, NO_RULES, { siphon: true }) } };
+  const setup = { practice: { mode: "dm", map: "arena", limit: 15, bots: 3, level: "medium", rules: Object.assign({}, NO_RULES, { siphon: true }) }, host: { mode: "dm", map: "arena", limit: 15, fill: 0, level: "medium", rules: Object.assign({}, NO_RULES, { siphon: true }) } };
   (function loadSetup() {   // the last choices come back (each value is checked, so a damaged save can't break the menu)
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SETUP_KEY)); } catch (e) { /* none saved */ }
@@ -11257,6 +11301,10 @@
       if (s.map === "random" || MAPS[s.map]) d.map = s.map;
       if (LIMITS.includes(s.limit)) d.limit = s.limit;
       if (s.rules && typeof s.rules === "object") { d.rules = cleanRules(s.rules); if (s.rules.siphon === undefined) d.rules.siphon = siphonDefault(d.mode); }
+      if (kind === "host") {
+        if (FILL_CHOICES.includes(s.fill)) d.fill = s.fill;
+        if (BOT_LEVEL_IDS.includes(s.level)) d.level = s.level;
+      }
       if (kind === "practice") {
         if (Number.isInteger(s.bots) && s.bots >= 1 && s.bots <= 15) d.bots = s.bots;
         if (BOT_LEVEL_IDS.includes(s.level)) d.level = s.level;
@@ -11290,7 +11338,7 @@
     if (isKothMode(d.mode) && !(MAPS[d.map] && MAPS[d.map].hill)) d.map = hillMapId() || d.map;
   }
   function openSetup(kind) {
-    const base = kind === "practice" ? setup.practice : kind === "host" ? setup.host : { mode: pendingModeValue(), map: net.pendingMap, limit: net.pendingLimit, rules: net.pendingRules };
+    const base = kind === "practice" ? setup.practice : kind === "host" ? setup.host : { mode: pendingModeValue(), map: net.pendingMap, limit: net.pendingLimit, rules: net.pendingRules, fill: net.pendingFill, level: net.pendingFillLevel };
     ps = { kind, draft: Object.assign({}, base, { rules: Object.assign({}, base.rules) }) };
     if (kind === "practice" && ps.draft.mode === "race") ps.draft.mode = "dm";
     fixHillMap();
@@ -11340,15 +11388,18 @@
     limitRow.hidden = mode.id === "race" || mode.id === "range" || mode.id === "gungame" || mode.id === "br";
     document.getElementById("ps-limit").value = String(d.limit);
     document.getElementById("ps-limit-unit").textContent = mode.flags ? "(divided by 5: " + (d.limit ? Math.max(1, Math.round(d.limit / 5)) + " capture" + (Math.max(1, Math.round(d.limit / 5)) === 1 ? "" : "s") + ")" : "no limit)") : mode.hill ? "(times 5 seconds on the hill" + (d.limit ? ": " + d.limit * 5 + " s)" : ")") : "kills";
+    const fillRow = ps.kind !== "practice" && mode.id !== "race";   // hosted rooms: bots fill empty slots (not in the race)
     document.getElementById("ps-bots-row").hidden = ps.kind !== "practice";
-    document.getElementById("ps-level-row").hidden = ps.kind !== "practice" || mode.id === "range";
+    document.getElementById("ps-fill-row").hidden = !fillRow;
+    document.getElementById("ps-level-row").hidden = ps.kind === "practice" ? mode.id === "range" : !fillRow || !d.fill;
     document.getElementById("ps-bots-label").textContent = mode.id === "range" ? "Dummies" : "Bots";
+    if (fillRow) document.getElementById("ps-fill").value = String(d.fill || 0);
     if (ps.kind === "practice") {
       const cap = botCap(d.map, d.mode), sel = document.getElementById("ps-bots");
       if (d.bots > cap) d.bots = cap;
       if (sel.options.length !== cap) { sel.textContent = ""; for (let i = 1; i <= cap; i++) sel.add(new Option(String(i))); }
       sel.value = String(d.bots); document.getElementById("ps-level").value = d.level;
-    }
+    } else document.getElementById("ps-level").value = d.level || "medium";
     const race = mode.id === "race" || mode.id === "range";   // (no fighting there: only gravity matters)
     for (const [id, key] of [["ps-r-lowgrav", "lowGrav"], ["ps-r-oneshot", "oneShot"], ["ps-r-headonly", "headOnly"], ["ps-r-fastresp", "fastResp"], ["ps-r-siphon", "siphon"]]) {
       document.getElementById(id).checked = !!d.rules[key];
@@ -11401,13 +11452,14 @@
   }
   document.getElementById("ps-limit").addEventListener("change", (e) => { if (ps) { ps.draft.limit = parseInt(e.target.value, 10); renderSetup(); } });
   document.getElementById("ps-bots").addEventListener("change", (e) => { if (ps) { ps.draft.bots = parseInt(e.target.value, 10); renderSetup(); } });
+  document.getElementById("ps-fill").addEventListener("change", (e) => { if (ps) { ps.draft.fill = parseInt(e.target.value, 10); renderSetup(); } });
   document.getElementById("ps-level").addEventListener("change", (e) => { if (ps) { ps.draft.level = e.target.value; renderSetup(); } });
   document.getElementById("ps-go").addEventListener("click", () => {
     if (!ps) return;
     const d = ps.draft, kind = ps.kind;
     if (kind === "practice") { Object.assign(setup.practice, d); saveSetup(); closeSetup(); refreshMpCards(); mpBots(); }
-    else if (kind === "host") { Object.assign(setup.host, { mode: d.mode, map: d.map, limit: d.limit, rules: d.rules }); saveSetup(); closeSetup(); refreshMpCards(); mpHost(); }
-    else { chooseMode(d.mode, d.limit); chooseMap(d.map); chooseRules(d.rules); closeSetup(); refreshLobbyLine(); }
+    else if (kind === "host") { Object.assign(setup.host, { mode: d.mode, map: d.map, limit: d.limit, rules: d.rules, fill: d.fill || 0, level: d.level }); saveSetup(); closeSetup(); refreshMpCards(); mpHost(); }
+    else { chooseMode(d.mode, d.limit); chooseMap(d.map); chooseRules(d.rules); chooseFill(d.fill, d.level); closeSetup(); refreshLobbyLine(); }
   });
   document.getElementById("ps-close").addEventListener("click", closeSetup);
   psEl.addEventListener("click", (e) => { if (e.target === psEl) closeSetup(); });
@@ -11491,6 +11543,7 @@
     chooseMode(setup.host.mode, setup.host.limit);
     chooseMap(setup.host.map);
     chooseRules(setup.host.rules);
+    chooseFill(setup.host.fill, setup.host.level);
     let attempts = 0, opened = false;
 
     const open = () => {
@@ -11529,7 +11582,7 @@
     const bucket = { tok: MSG_BURST, t: nowMs(), over: 0 };
     let hello = null;
     conn.on("open", () => {
-      if (net.players.size >= MAX_PLAYERS) { uncount(); conn.send({ t: "full" }); setTimeout(() => conn.close(), 300); return; }
+      if (humanCount() >= MAX_PLAYERS) { uncount(); conn.send({ t: "full" }); setTimeout(() => conn.close(), 300); return; }
       net.conns.set(conn.peer, conn);
       hello = setTimeout(() => { if (!net.players.has(conn.peer)) conn.close(); }, 6000);   // say hello or go
     });

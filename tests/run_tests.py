@@ -1728,7 +1728,7 @@ def debug_site():
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
             "targets, camera, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, "
-            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
+            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
     i = src.rindex("  animate();\n})();")
@@ -2402,11 +2402,100 @@ def test_map_sanity(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+FAKE_PEER = """
+(function () {   // a stand-in for PeerJS: a room opens at once and the test plays the part of the people who join
+  class FakePeer {
+    constructor(id) { this.id = id; this.h = {}; window.__peer = this; setTimeout(() => this.h.open && this.h.open(id), 0); }
+    on(ev, cb) { this.h[ev] = cb; }
+    destroy() { this.destroyed = true; }
+    reconnect() {}
+  }
+  Object.defineProperty(window, "Peer", { get() { return FakePeer; }, set() {}, configurable: true });
+  window.__join = (id, name) => {   // a visitor: connects, says hello, and keeps every message the host sends
+    const c = { peer: id, open: true, sent: [], h: {}, send(m) { this.sent.push(JSON.parse(JSON.stringify(m))); }, close() { if (this.open) { this.open = false; this.h.close && this.h.close(); } }, on(ev, cb) { this.h[ev] = cb; } };
+    window.__conns = window.__conns || {}; window.__conns[id] = c;
+    window.__peer.h.connection(c);
+    c.h.open(); c.h.data({ t: "hello", name });
+    return c;
+  };
+})();
+"""
+
+
+def test_host_bots(browser, base):
+    """A hosted room can fill with bots: bots take the empty slots, a person who joins replaces one, one comes back when they leave."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.evaluate("localStorage.removeItem('tsb-mp-setup')")
+        page.add_init_script(FAKE_PEER)
+        page.reload()
+        page.wait_for_timeout(800)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        page.click("#mp-card-host")
+        page.wait_for_timeout(100)
+        check("the host window has the fill row, off by default", page.is_visible("#ps-fill-row") and page.input_value("#ps-fill") == "0" and page.is_hidden("#ps-level-row"))
+        page.click('#ps-modes .ps-card[data-mode="race"]')
+        check("the score race has no bots row", page.is_hidden("#ps-fill-row"))
+        page.click('#ps-modes .ps-card[data-mode="dm"]')
+        page.select_option("#ps-fill", "4")
+        check("choosing a fill shows the bot level", page.is_visible("#ps-level-row"))
+        page.select_option("#ps-level", "easy")
+        page.click("#ps-go")
+        page.wait_for_timeout(500)
+        step(page, 10)
+        saved = page.evaluate("JSON.parse(localStorage.getItem('tsb-mp-setup')).host")
+        check("the fill and level are remembered", saved.get("fill") == 4 and saved.get("level") == "easy", str(saved))
+        count = "() => [...__dbg.net.players.values()].filter(p => p.bot).length"
+        check("a room set to fill to 4 starts with 3 bots", page.evaluate(count) == 3, str(page.evaluate(count)))
+        names = page.eval_on_selector_all("#mp-players li", "els => els.map(e => e.textContent)")
+        check("the host's list tags them BOT", sum("BOT" in n for n in names) == 3, "; ".join(names))
+        step(page, 400)   # past the 3-2-1
+        moved = page.evaluate("""async () => {
+          const bots = [...__dbg.net.players.values()].filter(p => p.bot);
+          const a = bots.map(p => [p.x, p.z]);
+          await __step(200, 16);
+          return bots.some((p, i) => Math.hypot(p.x - a[i][0], p.z - a[i][1]) > 1);
+        }""")
+        check("bots in a hosted room move", moved)
+        page.evaluate("__join('hum1', 'Guest')")
+        step(page, 3)
+        st = page.evaluate("() => [[...__dbg.net.players.values()].filter(p => p.bot).length, [...__dbg.net.players.values()].filter(p => !p.bot).length]")
+        check("a person joining replaces a bot (2 bots, 2 people)", st == [2, 2], str(st))
+        board = page.evaluate("() => { const c = window.__conns.hum1; const b = c.sent.filter(m => m.t === 'board').pop() || c.sent.filter(m => m.t === 'round').pop(); return b.p.map(e => [e.id, e.b]); }")
+        check("the board sent to the guest flags the bots", sum(1 for _, b in board if b == 1) == 2 and len(board) == 4, str(board))
+        # a second page that receives that board sees the BOT tag
+        cl, cerrors = open_page(browser, dbase + "/index.html", 800, 450)
+        full = page.evaluate("() => __dbg.boardList()")
+        flagged = cl.evaluate("(l) => { __dbg.syncPlayers(l); return [...__dbg.net.players.values()].filter(p => p.bot).length; }", full)
+        check("a client reading the board knows which players are bots", flagged == 2, str(flagged))
+        cl.close()
+        page.evaluate("__conns.hum1.close()")
+        step(page, 3)
+        st = page.evaluate("() => [[...__dbg.net.players.values()].filter(p => p.bot).length, [...__dbg.net.players.values()].filter(p => !p.bot).length]")
+        check("when the person leaves a bot comes back (3 bots, the host)", st == [3, 1], str(st))
+        # a full room of bots makes space for people, and teams stay even
+        page.evaluate("() => { __dbg.net.pendingTeams = true; __dbg.net.pendingFill = 8; __dbg.hostStartRound(); }")
+        step(page, 3)
+        for i in range(3):
+            page.evaluate(f"__join('h{i}', 'P{i}')")
+        info = page.evaluate("() => { const ps = [...__dbg.net.players.values()]; return [ps.length, ps.filter(p => p.bot).length, ps.filter(p => p.team === 0).length, ps.filter(p => p.team === 1).length]; }")
+        check("a full team room: 8 players, 4 people, 4 bots, teams of 4", info == [8, 4, 4, 4], str(info))
+        page.evaluate("__conns.h0.close()")
+        info = page.evaluate("() => { const ps = [...__dbg.net.players.values()]; return [ps.length, ps.filter(p => p.bot).length, ps.filter(p => p.team === 0).length, ps.filter(p => p.team === 1).length]; }")
+        check("a person leaving gives the slot to a bot and the teams stay even", info == [8, 5, 4, 4], str(info))
+        check("the hosted bots run without errors", not errors and not cerrors, "; ".join((errors + cerrors)[:3]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # the tests, in the order they run; a name is the function name without "test_"
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_map_records, test_play_setup, test_attachments, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
-QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "attachments", "gamepad",
+QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
