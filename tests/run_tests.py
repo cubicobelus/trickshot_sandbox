@@ -785,13 +785,13 @@ def test_attachments(browser, base):
     page.wait_for_timeout(300)
     ammo2 = page.inner_text("#ammo-count")
     check("the fitted attachment is remembered", "45" in ammo2, ammo2)
-    # the dev tools window (the ` key) opens every attachment
+    # the dev tools window (the backslash key) opens every attachment
     page.keyboard.press("Escape")
-    page.keyboard.press("Backquote")
-    check("the ` key opens the dev tools window", page.is_visible("#dev-popup"))
+    page.keyboard.press("Backslash")
+    check("the backslash key opens the dev tools window", page.is_visible("#dev-popup"))
     page.click('#dev-list button[data-dev="unlock"]')
-    page.keyboard.press("Backquote")
-    check("the dev tools window closes with ` again", not page.is_visible("#dev-popup"))
+    page.keyboard.press("Backslash")
+    check("the dev tools window closes with backslash again", not page.is_visible("#dev-popup"))
     page.click("#attach-open")
     page.wait_for_timeout(150)
     check("Unlock all attachments opens every option", page.eval_on_selector_all("#attach-slots .at-opt.locked", "els => els.length") == 0)
@@ -2054,14 +2054,45 @@ def test_more_guns(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_dev_tools(browser, base):
+    """The dev tools window (backslash): +100 hits raises the gun's hits and announces unlocks; infinite ammo follows the setting; the bot button is a practice start."""
+    page, errors = open_page(browser, base + "/index.html")
+    page.evaluate("() => { localStorage.removeItem('tsb-unlocks-seen'); localStorage.setItem('tsb-stats', JSON.stringify({since: '2026-01-01', kinds: {}, guns: {ar: {shots: 0, hits: 0, points: 0}}, tricks: {}})); }")
+    page.reload()
+    page.wait_for_timeout(400)
+    page.click('#loadout button[data-gun="ar"]')
+    page.click("#attach-open")
+    locked0 = page.eval_on_selector_all("#attach-slots .at-opt.locked", "els => els.length")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Backslash")
+    check("backslash opens the dev tools with the new switches",
+          page.is_visible("#dev-popup") and all(page.query_selector(f'#dev-list button[data-dev="{d}"]') is not None for d in ("unlock", "hits", "bot", "ammo")))
+    page.click('#dev-list button[data-dev="hits"]')
+    check("+100 hits is a one-shot button without ON/off", "ON" not in page.inner_text('#dev-list button[data-dev="hits"]') and "off" not in page.inner_text('#dev-list button[data-dev="hits"]'))
+    page.wait_for_timeout(200)
+    page.keyboard.press("Backslash")
+    page.click("#attach-open")
+    page.wait_for_timeout(150)
+    locked1 = page.eval_on_selector_all("#attach-slots .at-opt.locked", "els => els.length")
+    check("+100 hits unlocks attachments for the gun in hand", locked1 < locked0, f"{locked0} -> {locked1}")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Backslash")
+    page.click('#dev-list button[data-dev="ammo"]')
+    check("Infinite ammo shows ON and follows the setting", "ON" in page.inner_text('#dev-list button[data-dev="ammo"]') and page.is_checked("#unlimited-ammo"))
+    page.click('#dev-list button[data-dev="ammo"]')
+    check("Infinite ammo switches off again", not page.is_checked("#unlimited-ammo"))
+    check("no JS errors from the dev tools", not errors, "; ".join(errors[:2]))
+    page.close()
+
+
 def test_attach_extras(browser, base):
     """The bipod and slugs: they show in the attachments window and change the gun's numbers; the sling is gone."""
     server, dbase, tmp = debug_site()
     try:
         page, errors = open_page(browser, dbase + "/index.html", 800, 450)
-        page.keyboard.press("Backquote")
+        page.keyboard.press("Backslash")
         page.click('#dev-list button[data-dev="unlock"]')
-        page.keyboard.press("Backquote")
+        page.keyboard.press("Backslash")
         page.click("#attach-open")
         page.wait_for_timeout(150)
         def has(gun, opt):
@@ -2493,7 +2524,7 @@ def test_host_bots(browser, base):
 
 # the tests, in the order they run; a name is the function name without "test_"
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run

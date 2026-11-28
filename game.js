@@ -5376,7 +5376,7 @@
     WEAPON_BASE[id] = { mag: w.magSize, spread: w.spread, spreadAds: w.spreadAds, recoil: w.recoil, kick: w.kick, flash: w.flashScale, reload: Object.assign({}, w.reload), adsY: w.adsPos.y, muzzleZ: w.muzzle ? w.muzzle.z : 0 };
   }
   const baseMag = (id) => (WEAPON_BASE[id] ? WEAPON_BASE[id].mag : WEAPONS[id].magSize);
-  let devUnlockAll = false;   // the dev tools window (the ` key) turns this on: every attachment opens, for testing; otherwise each unlocks by hits landed with its gun
+  let devUnlockAll = false;   // the dev tools window (the \ key) turns this on: every attachment opens, for testing; otherwise each unlocks by hits landed with its gun
   const attachUnlocked = (gun, opt) => devUnlockAll || ((stats.guns[gun] && stats.guns[gun].hits) || 0) >= opt.need;
   let ggPresetKey = null, ggPresetMap = {};   // the gun game's attachments for each gun (parsed from the host's string, see makeGgPreset)
   function ggParsePreset(str) {
@@ -12859,11 +12859,32 @@
   attachPopupEl.addEventListener("click", (e) => { if (e.target === attachPopupEl) setAttachPopup(false); });
   window.addEventListener("keydown", (e) => { if (e.code === "Escape" && !attachPopupEl.hidden) setAttachPopup(false); });
 
-  // ---- dev tools: press ` for a small window of test switches (nothing here is saved) ----
+  // ---- dev tools: press \ (backslash) for a small window of test switches (nothing here is saved) ----
   const devPopupEl = document.getElementById("dev-popup");
   const DEV_TOOLS = [
     { id: "unlock", name: "Unlock all attachments", get on() { return devUnlockAll; },
       run() { devUnlockAll = !devUnlockAll; applyAttachments(); if (!attachPopupEl.hidden) renderAttach(); } },
+    { id: "hits", name: "+100 hits", action: true,
+      run() {
+        const id = WEAPONS[vm.current] ? vm.current : SETTINGS.loadout;
+        if (!WEAPONS[id]) return;
+        for (let i = 0; i < 100; i++) gunHit(id, 1);   // one at a time so a skin that unlocks at an exact count is still announced
+      } },
+    // free play has no bots, so this starts Practice vs bots with one bot on the current map
+    { id: "bot", action: true, get name() { return net.active ? "Practice vs 1 bot (leave the match first)" : "Practice vs 1 bot"; },
+      get disabled() { return net.active; },
+      run() {
+        const kept = setup.practice;
+        const map = currentMap && MAPS[currentMap.id] ? currentMap.id : kept.map;
+        setup.practice = Object.assign({}, kept, { mode: "dm", map, bots: 1, rules: Object.assign({}, NO_RULES) });
+        setDevPopup(false);
+        setUiMode("mp");
+        mpBots();
+        setup.practice = kept;
+        requestPlay();
+      } },
+    { id: "ammo", name: "Infinite ammo", get on() { return SETTINGS.unlimitedAmmo; },   // the same switch as the Settings one, but not saved
+      run() { SETTINGS.unlimitedAmmo = !SETTINGS.unlimitedAmmo; if (SETTINGS.unlimitedAmmo) cancelReload(); unlimitedAmmoEl.checked = SETTINGS.unlimitedAmmo; } },
   ];
   function renderDev() {
     const list = document.getElementById("dev-list");
@@ -12871,7 +12892,8 @@
     for (const t of DEV_TOOLS) {
       const b = document.createElement("button");
       b.type = "button"; b.dataset.dev = t.id; b.className = "btn small" + (t.on ? " on" : "");
-      b.textContent = t.name + (t.on ? ": ON" : ": off");
+      b.textContent = t.action ? t.name : t.name + (t.on ? ": ON" : ": off");
+      if (t.disabled) b.disabled = true;
       b.addEventListener("click", () => { t.run(); renderDev(); });
       list.appendChild(b);
     }
@@ -12885,7 +12907,7 @@
   window.addEventListener("keydown", (e) => {
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.code === "Backquote") { e.preventDefault(); setDevPopup(devPopupEl.hidden); }
+    if (e.code === "Backslash") { e.preventDefault(); setDevPopup(devPopupEl.hidden); }
     else if (e.code === "Escape" && !devPopupEl.hidden) setDevPopup(false);
   });
 
