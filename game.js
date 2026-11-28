@@ -10099,6 +10099,7 @@
 
   function hostStartRound() {
     net.botBolts = [];   // (a bot's crossbow bolts still in the air)
+    net.botNades = [];   // (and its grenades, waiting to go off)
     let mapId = net.pendingMap === "random" ? pickRandomMap(currentMap.id) : MAPS[net.pendingMap] ? net.pendingMap : "arena";
     if (net.pendingKoth && net.pendingSub !== "race" && !MAPS[mapId].hill) mapId = MAP_ORDER.find((i) => MAPS[i].hill) || mapId;   // King of the Hill needs a hill
     if (net.pendingRange) mapId = "range";   // and the range is its own map
@@ -10545,7 +10546,7 @@
     }
     if (net.phase === "play" && net.sub === "dm" && !counting) {
       if (net.practice || net.fill > 0) for (let left = dt; left > 0; left -= 0.05) botsThink(Math.min(left, 0.05), now);
-      hostBotBolts(now);
+      hostBotBolts(now); hostBotNades(now);
       if (net.koth) hostHillTick(dt);
       if (net.ctf) hostCtfTick(dt);
       if (net.br) hostBrTick(dt);
@@ -10651,7 +10652,7 @@
     const ai = p.ai;
     ai.gun = net.gungame ? (p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg]) : BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
     p.g = WEAPON_ORDER.indexOf(ai.gun); p.rl = 0;
-    ai.ammo = baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0;
+    ai.ammo = baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0; ai.nadePlan = null;
     p.at = randomAttachCode(ai.gun);
     ai.aimYaw = p.yaw = net.range ? Math.PI : Math.atan2(spawn[0], spawn[1]); ai.aimPitch = p.pitch = 0;   // (a dummy faces the firing line)
     ai.vy = 0; ai.path = []; ai.pi = 0; ai.repath = 0; ai.climb = null; ai.perch = null; ai.perchWait = 6 + Math.random() * 14;
@@ -11140,6 +11141,7 @@
       return;
     }
     ai.fireT -= dt;
+    if (botThrowNade(p, tgt, dist, los, now)) return;   // winding up a throw: no shooting
     const aimErr = Math.abs(wrapAngle(wantYaw - ai.aimYaw)) + Math.abs(wantPitch - ai.aimPitch);
     if (ai.seeT > L.react * ai.reactK && aimErr < 0.1 && ai.fireT <= 0 && nowMs() >= tgt.protectUntil) botFire(p, tgt, dist, now);
   }
@@ -11162,6 +11164,74 @@
     if (!land) { const side = (Math.random() < 0.5 ? -1 : 1) * rnd(0.8, 1.6) / flight, len = Math.hypot(tx, tz) || 1; vx += -tz / len * side; vz += tx / len * side; }   // a miss goes wide
     hostBroadcast({ t: "throw", id: p.id, o: [r2(ox), r2(oy), r2(oz)], v: [r2(vx), r2((ty + 0.5 * BOLT_GRAVITY * flight * flight) / flight), r2(vz)], b: 1 });
     if (land) (net.botBolts = net.botBolts || []).push({ at: now + flight * 1000, p, v: tgt, ax: tgt.x, az: tgt.z, head: land === "head", dist });
+  }
+  // A bot's grenade, deliberately rare: hard bots about every 18-30 s, medium 25-40 s, easy never; a frag at a target 9-28 m away it can see (or saw
+  // in the last 2 s), now and then (1 in 5) a smoke between itself and the target when it is hurt. It is thrown the way a player's is (a "throw"
+  // message every screen turns into a flying grenade) and the host works the blast out, with line of sight and the team rules, the bot as killer.
+  const BOT_NADE_CD = { hard: [18, 30], medium: [25, 40] }, BOT_NADE_ERR = { hard: 1.5, medium: 3.2 }, BOT_NADE_G = 16;
+  function botNadeLevel(L) { return L === BOT_LEVELS.hard ? "hard" : L === BOT_LEVELS.medium ? "medium" : ""; }
+  function botThrowNade(p, tgt, dist, los, now) {
+    const ai = p.ai, lv = botNadeLevel(ai.lvl);
+    if (!lv) return false;
+    if (los) ai.losAt = now;
+    if (ai.nadePlan) {   // the wind-up: it stands still and does not shoot for 0.4 s, then lets go
+      if (now < ai.nadePlan.at) { ai.fireT = Math.max(ai.fireT, 0.1); return true; }
+      const plan = ai.nadePlan; ai.nadePlan = null;
+      if (p.alive) botReleaseNade(p, tgt, plan, now);
+      return false;
+    }
+    if (net.sub !== "dm" || net.phase !== "play" || net.cd > 0 || net.gungame || net.range || now < p.protectUntil) return false;   // (as for a player: no grenades in a gun game, the range or a race)
+    const cd = BOT_NADE_CD[lv];
+    if (ai.nadeAt === undefined) ai.nadeAt = now + rnd(cd[0], cd[1]) * 1000;
+    if (now < ai.nadeAt || ai.reloadT > 0) return false;
+    const off = (k) => net.rules && Array.isArray(net.rules.nades) && !net.rules.nades.includes(k);
+    const hd = Math.hypot(tgt.x - p.x, tgt.z - p.z);
+    if (!(los || now - (ai.losAt || -1e9) < 2000) || hd < 6 || hd > 28 || Math.abs(tgt.y - p.y) > 6) { ai.nadeAt = now + 400; return false; }   // not now: look again soon
+    let kind = Math.random() < 0.2 && p.hp < 50 ? "smoke" : "frag";
+    if (kind === "frag" && (hd < 9 || off("frag"))) { ai.nadeAt = now + 400; return false; }
+    if (kind === "smoke" && off("smoke")) kind = "frag";
+    ai.nadePlan = { at: now + 400, kind };
+    ai.fireT = Math.max(ai.fireT, 0.5);
+    return true;
+  }
+  function botReleaseNade(p, tgt, plan, now) {
+    const ai = p.ai, lv = botNadeLevel(ai.lvl), cd = BOT_NADE_CD[lv];
+    const hd0 = Math.hypot(tgt.x - p.x, tgt.z - p.z);
+    const ox = p.x, oy = p.y + 1.5, oz = p.z;
+    let lx, lz, ly;
+    if (plan.kind === "smoke") { lx = p.x + (tgt.x - p.x) * 0.4; lz = p.z + (tgt.z - p.z) * 0.4; ly = p.y; }   // between the two of them
+    else { const e = BOT_NADE_ERR[lv], a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * e; lx = tgt.x + Math.cos(a) * r; lz = tgt.z + Math.sin(a) * r; ly = tgt.y; }
+    const hd = Math.hypot(lx - ox, lz - oz);
+    if (hd < 5 || hd0 > 32) { ai.nadeAt = now + 3000; return; }   // it would land on top of the bot: not worth it
+    const T = Math.min(1.6, Math.max(1.0, hd / 18));
+    const vx = (lx - ox) / T, vz = (lz - oz) / T, vy = (ly + 0.15 - oy + 0.5 * BOT_NADE_G * T * T) / T;
+    for (let k = 0; k < 8; k++) {   // the arc must clear the walls
+      const t0 = T * k / 8, t1 = T * (k + 1) / 8;
+      if (!botLineClear(ox + vx * t0, oy + vy * t0 - 0.5 * BOT_NADE_G * t0 * t0, oz + vz * t0, ox + vx * t1, oy + vy * t1 - 0.5 * BOT_NADE_G * t1 * t1, oz + vz * t1)) { ai.nadeAt = now + 2000; return; }
+    }
+    ai.nadeAt = now + rnd(cd[0], cd[1]) * 1000;
+    p.lastFireAt = now; p.protectUntil = 0;
+    hostBroadcast({ t: "throw", id: p.id, o: [r2(ox), r2(oy), r2(oz)], v: [r2(vx), r2(vy), r2(vz)], b: BLAST_CODE[plan.kind] });
+    (net.botNades = net.botNades || []).push({ at: now + (T + 0.5) * 1000, p, kind: plan.kind, x: lx, y: ly + 0.15, z: lz });
+  }
+  function hostBotNades(now) {
+    const list = net.botNades;
+    if (!list || !list.length) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const b = list[i];
+      if (now < b.at) continue;
+      list.splice(i, 1);
+      if (net.phase !== "play") continue;
+      const o = [r2(b.x), r2(b.y), r2(b.z)];
+      hostBroadcast({ t: "blast", id: b.p.id, o, k: b.kind });
+      if (b.kind !== "frag") continue;
+      for (const v of net.players.values()) {
+        if (!v.alive || v === b.p || now < v.protectUntil || (net.teams && v.team === b.p.team)) continue;
+        const d = Math.hypot(v.x - b.x, v.y + 0.9 - b.y, v.z - b.z);
+        if (d > DAMAGE.frag.radius || !botLineClear(b.x, b.y + 0.3, b.z, v.x, v.y + 0.9, v.z)) continue;
+        hostDealDamage(b.p, v, blastDamage(d, "frag"), { g: "frag", pts: 150, tags: [], head: false });
+      }
+    }
   }
   function hostBotBolts(now) {
     const list = net.botBolts;

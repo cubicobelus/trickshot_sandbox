@@ -1905,6 +1905,59 @@ def test_bot_aim(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_bot_nades(browser, base):
+    """Bots throw grenades, rarely: a hard bot with a target 9-28 m away throws a frag everyone sees, the blast hurts a player at its feet, an easy bot never throws."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        start_practice(page, mode="dm", bots=1, level="hard")
+        page.click("#mp-play-btn")
+        step(page, 30)
+        res = page.evaluate("""async () => {
+          const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you');
+          D.net.cd = 0; me.protectUntil = 0; bot.protectUntil = 0; me.hp = 100;
+          bot.x = me.x; bot.z = me.z - 20; bot.y = me.y;
+          const out = { thrown: false, queued: 0, kind: '' };
+          for (let i = 0; i < 90 && !out.thrown; i++) {
+            bot.ai.nadeAt = 0; bot.ai.gun = 'knife'; bot.protectUntil = 0; me.protectUntil = 0;
+            await __step(1, 16);
+            if (D.net.botNades && D.net.botNades.length) { out.thrown = true; out.queued = D.net.botNades.length; out.kind = D.net.botNades[0].kind; out.flying = D.grenades.filter((g) => g.state === 'flying').length; out.cdSet = bot.ai.nadeAt > performance.now() + 10000; }
+          }
+          // a frag landing at a player's feet hurts them, the bot is the killer
+          me.hp = 100; me.alive = true; me.protectUntil = 0;
+          D.net.botNades.length = 0; D.net.botNades.push({ at: 0, p: bot, kind: 'frag', x: me.x, y: me.y + 0.15, z: me.z });
+          await __step(2, 16);
+          out.hp = me.hp;
+          return out;
+        }""")
+        check("a hard bot with a target 20 m away throws a grenade (everyone gets a flying grenade)", res["thrown"] and res.get("flying", 0) >= 1, str(res))
+        check("a bot's throw starts its long cooldown", res.get("cdSet") is True, str(res))
+        check("a frag going off at a player's feet hurts them", res["hp"] < 100, str(res))
+        check("the bot grenade runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        start_practice(page, mode="dm", bots=1, level="easy")
+        page.click("#mp-play-btn")
+        step(page, 30)
+        n = page.evaluate("""async () => {
+          const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you');
+          D.net.cd = 0; bot.x = me.x; bot.z = me.z - 20; bot.y = me.y; let seen = 0;
+          for (let i = 0; i < 200; i++) {
+            bot.ai.nadeAt = 0; bot.protectUntil = 0; me.hp = 100; await __step(1, 16);
+            seen += (D.net.botNades || []).length + D.grenades.filter((g) => g.state === 'flying').length;
+          }
+          return seen;
+        }""")
+        check("an easy bot never throws a grenade", n == 0, str(n))
+        check("the easy bot runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_gungame_bot_knife(browser, base):
     """A bot that reaches the gun game's last level takes the knife, runs up and can win the round with it."""
     server, dbase, tmp = debug_site()
@@ -2524,7 +2577,7 @@ def test_host_bots(browser, base):
 
 # the tests, in the order they run; a name is the function name without "test_"
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
