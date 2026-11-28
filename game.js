@@ -10063,6 +10063,15 @@
     for (const s of SPAWNS) sides[Math.hypot(s[0] - a[0], s[1] - a[1]) <= Math.hypot(s[0] - b[0], s[1] - b[1]) ? 0 : 1].push(s);
     return sides;
   }
+  function spawnCrowded(x, z) {   // a wall, tree or prop within 1 m of the spot, or right in front of you (2 m towards the middle of the map, where you will face)
+    const r = Math.hypot(x, z) || 1, fx = x - (x / r) * 2, fz = z - (z / r) * 2;
+    for (const b of wallBoxes) {
+      if (b.max.y < 0.7 || b.min.y > 1.8) continue;
+      if (x > b.min.x - 1 && x < b.max.x + 1 && z > b.min.z - 1 && z < b.max.z + 1) return true;
+      if (r > 3 && fx > b.min.x - 0.3 && fx < b.max.x + 0.3 && fz > b.min.z - 0.3 && fz < b.max.z + 0.3) return true;
+    }
+    return false;
+  }
   function pickSpawn(exceptId, opening) {
     const me = net.players.get(exceptId), teamed = net.teams && me && me.team >= 0;
     let pool = SPAWNS;
@@ -10091,6 +10100,7 @@
       if (dAny < 3.5) sc -= 80;
       if (teamed && dMate < 99) sc += 14 - Math.min(Math.abs(dMate - 9), 14);
       for (const r of net.recentSpawns) if (Math.hypot(r.x - s[0], r.z - s[1]) < 8) sc -= 30;
+      if (spawnCrowded(s[0], s[1])) sc -= 200;   // (only if every spot is crowded)
       sc += Math.random() * 5;
       if (sc > bestScore) { bestScore = sc; best = s; }
     }
