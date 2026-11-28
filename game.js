@@ -3304,7 +3304,7 @@
 
   // ---- Minigun: six steel barrels on a spindle that turns as it spins up, a lighter motor housing with a red band, an arched carry handle, two handles, and an ammunition box on the left feeding a brass belt through a short chute ----
   const minigunBrass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.8, roughness: 0.35 });
-  const minigunGroup = new THREE.Group();
+  const minigunGroup = new THREE.Group(); minigunGroup.scale.setScalar(1.4);   // (held big, a bit larger than the LMG; the muzzle, flash and attachments are children, so they scale with it)
   addPart(minigunGroup, new THREE.CylinderGeometry(0.04, 0.04, 0.17, 16), metalMid, 0, 0, 0, HALF_PI, 0, 0);               // motor housing
   addPart(minigunGroup, new THREE.CylinderGeometry(0.0415, 0.0415, 0.022, 16), accentMat, 0, 0, 0.03, HALF_PI, 0, 0);      // its red band
   addPart(minigunGroup, new THREE.CylinderGeometry(0.033, 0.033, 0.03, 16), metalDark, 0, 0, 0.1, HALF_PI, 0, 0);         // rear cap
@@ -3977,8 +3977,8 @@
     },
     minigun: {
       name: "MINIGUN", group: minigunGroup, heavy: true, spinUp: 0.8, spinFireRate: 0.14,   // it has to spin up before it fires (the gap between shots falls from 0.14 s to fireRate as it does), and you move at 60% while it spins
-      restPos: new THREE.Vector3(0.26, -0.3, -0.64), restRot: new THREE.Euler(0.03, -0.1, 0.01),
-      adsPos: new THREE.Vector3(0.26, -0.3, -0.64), adsRot: new THREE.Euler(0.03, -0.1, 0.01),   // (no aiming: a hip gun)
+      restPos: new THREE.Vector3(0.3, -0.27, -0.6), restRot: new THREE.Euler(0.03, -0.06, 0.01),
+      adsPos: new THREE.Vector3(0.3, -0.27, -0.6), adsRot: new THREE.Euler(0.03, -0.06, 0.01),   // (no aiming: a hip gun)
       canADS: false, scope: false, adsZoom: 1, fireRate: 0.06, auto: true, isMelee: false, usesAmmo: true,
       magSize: 150, ammoLabel: "ROUNDS", pellets: 1, spread: 0.014, spreadAds: 0.014, bloom: 0.0015, bloomMax: 0.05, bloomRecover: 0.07,
       scoreScale: 0.35, recoil: 0.35, kick: 0.2, flashScale: 0.9, brake: false, smoke: 0.4,
