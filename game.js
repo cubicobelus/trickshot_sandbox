@@ -3115,11 +3115,13 @@
   addPart(burstGroup, bevelBox(0.034, 0.012, 0.36), metalMid, 0, 0.057, -0.01);             // top rail
   addPart(burstGroup, bevelBox(0.056, 0.056, 0.22), polymerMat, 0, 0.014, -0.28);           // handguard
   for (let i = 0; i < 4; i++) addPart(burstGroup, bevelBox(0.06, 0.008, 0.012), metalDark, 0, 0.014, -0.22 - i * 0.04);   // vent slots
-  addPart(burstGroup, new THREE.CylinderGeometry(0.0105, 0.0105, 0.2, 10), metalDark, 0, 0.014, -0.49, HALF_PI, 0, 0);   // barrel
-  addPart(burstGroup, new THREE.CylinderGeometry(0.0155, 0.0155, 0.07, 10), metalDark, 0, 0.014, -0.625, HALF_PI, 0, 0);  // flash hider
-  addPart(burstGroup, new THREE.CylinderGeometry(0.018, 0.018, 0.012, 10), metalMid, 0, 0.014, -0.6, HALF_PI, 0, 0);      // its ring
-  addPart(burstGroup, bevelBox(0.022, 0.026, 0.04), metalDark, 0, 0.0275, -0.46);           // gas block
-  addPart(burstGroup, bevelBox(0.006, 0.04, 0.008), metalDark, 0, 0.058, -0.46);            // front sight post
+  const burstFront = new THREE.Group();   // everything ahead of the handguard: hidden when the short barrel is fitted
+  burstGroup.add(burstFront);
+  addPart(burstFront, new THREE.CylinderGeometry(0.0105, 0.0105, 0.2, 10), metalDark, 0, 0.014, -0.49, HALF_PI, 0, 0);   // barrel
+  addPart(burstFront, new THREE.CylinderGeometry(0.0155, 0.0155, 0.07, 10), metalDark, 0, 0.014, -0.625, HALF_PI, 0, 0);  // flash hider
+  addPart(burstFront, new THREE.CylinderGeometry(0.018, 0.018, 0.012, 10), metalMid, 0, 0.014, -0.6, HALF_PI, 0, 0);      // its ring
+  addPart(burstFront, bevelBox(0.022, 0.026, 0.04), metalDark, 0, 0.0275, -0.46);           // gas block
+  addPart(burstFront, bevelBox(0.006, 0.04, 0.008), metalDark, 0, 0.058, -0.46);            // front sight post
   const burstRear = new THREE.Group();   // folds away under a red dot
   burstGroup.add(burstRear);
   addPart(burstRear, bevelBox(0.03, 0.016, 0.03), metalDark, 0, 0.0645, 0.10);               // rear sight base
@@ -5071,11 +5073,11 @@
   const AT_MOUNT = {
     rifle: { muzzle: [-1.035, 0.005, 0.034, 0.34], butt: [0.555, -0.03, 0.15, 0.32] },
     ar: { muzzle: [-0.64, 0.015, 0.015, 0.26], optic: [-0.03, 0.062], under: [-0.3, -0.016], mag: [-0.075, 0, 0, 0.03, 0.065] },
-    ak: { muzzle: [-0.545, 0, 0.014, 0.24], optic: [0.04, 0.047], under: [-0.23, -0.032], mag: [-0.158, -0.058, 0.55, 0.028, 0.055] },
+    ak: { muzzle: [-0.545, 0, 0.014, 0.24], optic: [0.04, 0.047], under: [-0.23, -0.032], mag: [-0.158, -0.058, 0.55, 0.028, 0.055], drum: [-0.062, -0.012] },
     shotgun: { muzzle: [-0.75, 0.022, 0.016, 0.2], tube: [-0.671, -0.018, 0.0145], optic: [-0.02, 0.043] },
     smg: { muzzle: [-0.4175, 0.012, 0.014, 0.24], optic: [0.0, 0.056], under: [-0.23, -0.02], mag: [-0.085, 0, 0, 0.03, 0.056] },
     dmr: { muzzle: [-0.79, 0.012, 0.0145, 0.3], optic: [0.0, 0.062], under: [-0.36, -0.018], mag: [-0.06, 0, 0, 0.034, 0.075] },
-    burst: { muzzle: [-0.66, 0.014, 0.0155, 0.26], optic: [0.0, 0.063], under: [-0.30, -0.014], mag: [-0.075, 0, 0, 0.03, 0.066] },
+    burst: { cut: 0.19, guard: -0.39, muzzle: [-0.66, 0.014, 0.0155, 0.26], optic: [0.0, 0.063], under: [-0.30, -0.014], mag: [-0.075, 0, 0, 0.03, 0.066] },
     lmg: { muzzle: [-0.86, 0.012, 0.0185, 0.3], optic: [0.02, 0.067], under: [-0.40, -0.021] },
     crossbow: { optic: [0.0, 0.047], butt: [0.54, -0.01, 0.08, 0.2], side: [0.025, 0.012, -0.02] },
     launcher: { under: [-0.12, -0.043], left: [-0.03, 0, 0] },
@@ -5088,16 +5090,16 @@
     sawed: { muzzle: [-0.35, 0.02, 0.0165, 0.1] },
     combat: { muzzle: [-0.64, 0.022, 0.0165, 0.2], optic: [0.0, 0.047] },
     mpistol: { muzzle: [-0.17, 0.02, 0.0095, 0.1] },
-    bow: { sight: [-0.03, 0.06, -0.03, 1] },
+    bow: { sight: [-0.032, 0.052, -0.03, 2] },
   };
   const AV_MOUNT = {
     rifle: { muzzle: [-1.0, 0.01, 0.022, 0.32], butt: [0.3, -0.02, 0.1, 0.2] },   // (these models have no separate magazine, so mag is in the gun's space)
     ar: { muzzle: [-0.875, 0.005, 0.013, 0.24], optic: [-0.05, 0.0425], under: [-0.45, -0.0425], mag: [-0.24, -0.2, 0, 0.03, 0.05] },
-    ak: { muzzle: [-0.76, 0, 0.018, 0.24], optic: [-0.05, 0.0425], under: [-0.55, -0.035], mag: [-0.253, -0.188, 0.35, 0.03, 0.05] },
+    ak: { muzzle: [-0.76, 0, 0.018, 0.24], optic: [-0.05, 0.0425], under: [-0.55, -0.035], mag: [-0.253, -0.188, 0.35, 0.03, 0.05], drum: [-0.1, -0.15] },
     shotgun: { muzzle: [-0.975, 0.02, 0.03, 0.2], tube: [-0.75, -0.03, 0.035], optic: [-0.1, 0.05] },
     smg: { muzzle: [-0.65, 0.005, 0.013, 0.22], optic: [-0.05, 0.0425], under: [-0.35, -0.0425], mag: [-0.23, -0.1, 0, 0.03, 0.05] },
     dmr: { muzzle: [-1.1, 0.005, 0.014, 0.26], optic: [-0.1, 0.0425], under: [-0.6, -0.0425], mag: [-0.19, -0.15, 0, 0.03, 0.05] },
-    burst: { muzzle: [-0.875, 0.005, 0.013, 0.24], optic: [-0.05, 0.0425], under: [-0.45, -0.0425], mag: [-0.24, -0.2, 0, 0.03, 0.05] },
+    burst: { cut: 0.155, guard: -0.65, muzzle: [-0.875, 0.005, 0.013, 0.24], optic: [-0.05, 0.0425], under: [-0.45, -0.0425], mag: [-0.24, -0.2, 0, 0.03, 0.05] },
     lmg: { muzzle: [-1.0, 0.005, 0.015, 0.26], optic: [-0.05, 0.05], under: [-0.55, -0.05] },
     crossbow: { optic: [-0.1, 0.0425], butt: [0.4, 0, 0.09, 0.2], side: [0.03, 0.02, -0.1] },
     launcher: { under: [-0.2, -0.07], left: [-0.0325, 0, -0.1] },
@@ -5110,7 +5112,7 @@
     sawed: { muzzle: [-0.55, 0.02, 0.025, 0.1] },
     combat: { muzzle: [-0.975, 0.02, 0.03, 0.2], optic: [-0.1, 0.05] },
     mpistol: { muzzle: [-0.29, 0.02, 0.02, 0.13] },
-    bow: { sight: [-0.04, 0.1, -0.05, 1.8] },
+    bow: { sight: [-0.045, 0.1, -0.05, 3.6] },
   };
   // a laser's beam: thick and bright by the gun, thinner and fainter further out until it is gone (the materials are shared)
   const AT_BEAM_SEGS = 14, AT_BEAM_LEN = 0.55;
@@ -5139,11 +5141,13 @@
       add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], zc, HP);
       for (const f of [0.2, 0.8]) add(new THREE.CylinderGeometry(r * 1.08, r * 1.08, 0.012, 14), AT_RUBBER, 0, mz[1], zc - len / 2 + len * f, HP);
     }
-    if (mz && ids.includes("shortbar")) {   // a cut-down barrel: a stubby shroud with a flared flash hider, and no sleeve past the muzzle
-      const len = Math.min(0.09, mz[3] * 0.4), r = Math.max(mz[2] * 1.5, 0.02);
-      add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], mz[0] + len / 2 - 0.005, HP);
-      add(new THREE.CylinderGeometry(r * 1.25, r, 0.02, 14), AT_RUBBER, 0, mz[1], mz[0] - 0.015, HP);
-      for (const dz of [0.25, 0.7]) add(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.006, 14), AT_RUBBER, 0, mz[1], mz[0] + len * dz, HP);
+    if (mz && ids.includes("shortbar") && M.cut) {   // a cut-down barrel: the real one is hidden, and a stubby shroud with a flared flash hider sits where the gun now ends
+      const end = mz[0] + M.cut, r = Math.max(mz[2] * 1.5, 0.02), len = M.guard - end - 0.02;
+      add(new THREE.CylinderGeometry(r, r, len, 14), AT_STEEL, 0, mz[1], M.guard - len / 2, HP);
+      add(new THREE.CylinderGeometry(r * 1.25, r, 0.02, 14), AT_RUBBER, 0, mz[1], end + 0.01, HP);
+      for (const dz of [0.25, 0.7]) add(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.006, 14), AT_RUBBER, 0, mz[1], M.guard - len * dz, HP);
+      add(bevelBox(0.006, 0.03, 0.008), AT_STEEL, 0, mz[1] + r + 0.012, M.guard - len * 0.7);   // a front sight post on the shroud
+      mz = [end, mz[1], mz[2], mz[3]];   // anything on the muzzle moves in with it
     }
     for (const id of ids) {
       if (id === "pin" && M.sight) {   // a sight frame off the left of the riser: a bracket, a ring and three pins at different heights
@@ -5155,9 +5159,10 @@
         }
       } else if (id === "lever" && M.side) {   // a cocking lever on the right side: a pivot and an arm swung back with a knob
         const [x, y, z] = M.side;
-        add(new THREE.CylinderGeometry(0.01, 0.01, 0.01, 10), AT_STEEL, x + 0.004, y, z, 0).rotation.z = HP;
-        add(bevelBox(0.008, 0.012, 0.13), AT_STEEL, x + 0.009, y, z + 0.06);
-        add(new THREE.SphereGeometry(0.012, 8, 8), AT_RUBBER, x + 0.012, y, z + 0.13);
+        const sw = 0.3, sn = Math.sin(sw), cs = Math.cos(sw), lx = x;   // twice the size, on the side the preview shows, swung out and back so it reads from the side
+        add(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 10), AT_STEEL, lx + 0.008, y, z, 0).rotation.z = HP;
+        add(bevelBox(0.016, 0.024, 0.26), AT_STEEL, lx + 0.016 + 0.13 * sn, y, z + 0.13 * cs).rotation.y = sw;
+        add(new THREE.SphereGeometry(0.024, 10, 10), AT_RUBBER, lx + 0.016 + 0.26 * sn, y, z + 0.26 * cs);
       } else if (id === "xstock" && M.butt) {   // a thick block round the butt with a raised cheek piece
         const [zBack, yc, h, len] = M.butt;
         add(bevelBox(0.07, h * 1.3, len * 0.8), AT_RUBBER, 0, yc, zBack - 0.02 - len * 0.4);
@@ -5265,14 +5270,15 @@
   function magPartsOne(ids, M) {
     if (!M.mag) return null;
     const [y, z, tilt, w, d] = M.mag, g = new THREE.Group();
-    g.position.set(0, y, z); g.rotation.x = tilt;
+    if (ids.includes("akdrum") && M.drum) g.position.set(0, M.drum[0], M.drum[1]);   // the drum takes the stick magazine's place, right under the receiver
+    else { g.position.set(0, y, z); g.rotation.x = tilt; }
     const add = (geo, mat, py) => { const m = new THREE.Mesh(geo, mat); m.position.y = py; g.add(m); };
     if (ids.includes("extmag")) { add(bevelBox(w, 0.06, d), AT_STEEL, -0.03); add(bevelBox(w + 0.006, 0.012, d + 0.008), AT_STEEL, -0.064); }   // the extra length and a base plate
     else if (ids.includes("akdrum")) {   // a round drum under the receiver, its axis across the gun, with a hub and two rims
       const r = d * 1.15, dm = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w * 2.4, 20), AT_STEEL);
-      dm.rotation.z = Math.PI / 2; dm.position.y = -0.045; g.add(dm);
-      for (const sx of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.97, 0.004, 6, 20), AT_RUBBER); rim.rotation.y = Math.PI / 2; rim.position.set(sx * w * 1.2, -0.045, 0); g.add(rim); }
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.4, w * 2.6, 12), AT_RUBBER); hub.rotation.z = Math.PI / 2; hub.position.y = -0.045; g.add(hub);
+      dm.rotation.z = Math.PI / 2; g.add(dm);
+      for (const sx of [-1, 1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.97, 0.004, 6, 20), AT_RUBBER); rim.rotation.y = Math.PI / 2; rim.position.set(sx * w * 1.2, 0, 0); g.add(rim); }
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.4, w * 2.6, 12), AT_RUBBER); hub.rotation.z = Math.PI / 2; g.add(hub);
     }
     else if (ids.includes("fastmag")) add(bevelBox(0.012, 0.026, 0.004), AT_RUBBER, -0.013);   // a pull tab
     else return null;
@@ -5433,9 +5439,11 @@
       if (w.magAt) { w.magAt.parent.remove(w.magAt); w.magAt.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); w.magAt = null; }
       const mp = w.mag && magParts(ids, AT_MOUNT[id]);
       if (mp) { w.magAt = mp; w.mag.add(mp); }
+      if (id === "ak" && w.mag) for (const c of w.mag.children) if (c !== w.magAt) c.visible = !has("akdrum");   // the drum replaces the stick magazine
+      if (id === "burst") burstFront.visible = !has("shortbar");   // the short barrel's own shroud stands in for it
       w.adsPos.y = base.adsY;
       if (w.muzzle) {   // a long barrel puts the muzzle further out
-        w.muzzle.z = base.muzzleZ - (has("longbarrel") && AT_MOUNT[id].muzzle ? AT_MOUNT[id].muzzle[3] * 0.4 : 0);
+        w.muzzle.z = base.muzzleZ - (has("longbarrel") && AT_MOUNT[id].muzzle ? AT_MOUNT[id].muzzle[3] * 0.4 : 0) + (has("shortbar") && AT_MOUNT[id].cut ? AT_MOUNT[id].cut : 0);
         if (muzzleFlash.parent === w.group) muzzleFlash.position.copy(w.muzzle);
       }
       if (id === "rifle") {   // the sniper: iron sights, unless a scope is fitted
@@ -9414,6 +9422,7 @@
       if (g && g.userData.atGroup) { g.remove(g.userData.atGroup); g.userData.atGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); g.userData.atGroup = null; }
       if (g) applyGunSkin(g, "");
     }
+    ud.guns.ak.children[2].visible = true; ud.guns.burst.children[1].visible = true;   // (the stick magazine and the barrel: hidden by a drum and a short barrel)
     if (ud.guns.rifle.userData.scope) ud.guns.rifle.userData.scope.visible = false;
     if (ud.guns.rifle.userData.stock) ud.guns.rifle.userData.stock.visible = true;
     if (!p.at) return;
@@ -9430,6 +9439,8 @@
       target.userData.scope.scale.set(hi ? 1.2 : 0.85, hi ? 1.45 : 0.7, hi ? 1.2 : 0.85);   // the low-zoom scope is short and slim, the high-zoom one long and wide
     }
     if (gun === "rifle" && target.userData.stock) target.userData.stock.visible = !ids.includes("stock-light");
+    if (gun === "ak" && ids.includes("akdrum")) target.children[2].visible = false;
+    if (gun === "burst" && ids.includes("shortbar")) target.children[1].visible = false;
     target.userData.atGroup = attachParts(ids, mount);
     const mp = magParts(ids, mount);
     if (mp) target.userData.atGroup.add(mp);
