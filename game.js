@@ -1907,6 +1907,314 @@
     stars.visible = !!t.stars;
     renderer.toneMappingExposure = t.exposure || TONE_EXPOSURE;
   }
+  // ---- scenery beyond the walls: looks only. It lives in its own group and is never in wallBoxes, groundMeshes or the other
+  // level lists, so bullets, grenades and the grapple (which test those lists, not the scene) never see it. One mesh of
+  // vertex colours lit like the level, one unlit mesh for lamps and windows, fogged like everything else ----
+  const sceneryGroup = new THREE.Group();
+  scene.add(sceneryGroup);
+  const scenerySolidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const sceneryGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const sceneryEarthMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  function clearScenery() {
+    sceneryGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    sceneryGroup.clear();
+  }
+  function sceneryRng(str) {   // the same numbers for the same map on every load and for every player
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    let a = h >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  const SCENERY_GROUND = { arena: 0x5f8248, courtyard: 0x7b6a58, foundry: 0x6b6862, moonbase: 0x8a8a90, icelake: 0xe2edf3, range: 0x72804a, summit: 0x4d6a3a, canyon: 0xb2693c, rooftops: 0x58595c, harbour: 0x6d6b66, greenhouse: 0x6aa152 };
+  function buildScenery(m) {
+    const H = m.half, wh = m.wallH || 12, E0 = H + 0.5, id = m.id;
+    const rng = sceneryRng(id), R = (a, b) => a + (b - a) * rng(), RI = (a, b) => Math.floor(R(a, b + 1)), pick = (a) => a[Math.floor(rng() * a.length)];
+    const hz = new THREE.Color(m.theme.skyHorizon), PI = Math.PI;
+    const solid = [], glow = [];
+    const tint = (hex, k) => new THREE.Color(hex).lerp(hz, k);
+    const _m4 = new THREE.Matrix4();
+    function finish(list, geo, color) {
+      if (geo.index) geo = geo.toNonIndexed();
+      const n = geo.attributes.position.count, c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { c[i * 3] = color.r; c[i * 3 + 1] = color.g; c[i * 3 + 2] = color.b; }
+      geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
+      list.push(geo);
+    }
+    function put(list, geo, x, y, z, ry, color) { _m4.makeRotationY(ry); _m4.setPosition(x, y, z); geo.applyMatrix4(_m4); finish(list, geo, color); }
+    // every shape stands on y0 with its own centre at (x, z)
+    const box = (list, x, y0, z, w, h, d, ry, color) => put(list, new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), x, y0, z, ry, color);
+    const cone = (list, x, y0, z, r, h, seg, color, sx, sz, ry) => put(list, new THREE.ConeGeometry(r, h, seg, 1, true).scale(sx || 1, 1, sz || 1).translate(0, h / 2, 0), x, y0, z, ry || 0, color);
+    const cyl = (list, x, y0, z, rt, rb, h, seg, color) => put(list, new THREE.CylinderGeometry(rt, rb, h, seg, 1, false).translate(0, h / 2, 0), x, y0, z, 0, color);
+    const poly = (list, x, y0, z, pts, len, ry, color) => {   // a profile in (x, y) pushed out along z, centred
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1]))), { depth: len, bevelEnabled: false });
+      put(list, g.translate(0, 0, -len / 2), x, y0, z, ry, color);
+    };
+    const polyY = (list, x, y0, z, pts, h, ry, color) => {   // a plan in (x, z) pushed up
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], -p[1]))), { depth: h, bevelEnabled: false });
+      put(list, g.rotateX(-PI / 2), x, y0, z, ry, color);
+    };
+    const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
+    const strut = (list, a, b, t, color) => {
+      _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]);
+      const g = new THREE.BoxGeometry(t, t, _a.distanceTo(_b));
+      g.applyMatrix4(_m4.makeRotationFromQuaternion(_q.setFromUnitVectors(_z, _b.clone().sub(_a).normalize())));
+      g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      finish(list, g, color);
+    };
+    // sides: 0 is +z, 1 is -z, 2 is +x, 3 is -x. u runs along the wall, d is the distance out from it; ry turns a shape to face outward
+    function place(side, u, d) {
+      const E = E0 + d;
+      if (side === 0) return { x: u, z: E, ry: 0 };
+      if (side === 1) return { x: -u, z: -E, ry: PI };
+      if (side === 2) return { x: E, z: -u, ry: PI / 2 };
+      return { x: -E, z: u, ry: -PI / 2 };
+    }
+    const loc = (o, lx, lz) => [o.x + lx * Math.cos(o.ry) + lz * Math.sin(o.ry), o.z - lx * Math.sin(o.ry) + lz * Math.cos(o.ry)];
+    // walk along the outside of some sides setting down items of width w0..w1 with gaps, d0..d1 out from the wall
+    function walk(sides, w0, w1, g0, g1, d0, d1, fn, rf) {   // rf: keep d at least rf * width, so a wide cone never leans over the wall
+      for (const s of sides) {
+        let c = -(E0 + d0);
+        for (let guard = 0; guard < 200; guard++) {
+          const w = R(w0, w1), cen = c + w / 2, d = Math.max(R(d0, d1), (rf || 0) * w + 1);
+          if (cen + w / 2 > E0 + d) break;
+          fn(place(s, cen, d), w, d, s);
+          c += w + R(g0, g1);
+        }
+      }
+    }
+    const ALL = [0, 1, 2, 3];
+    const windows = (list, o, w, h, depth, n, colors) => {   // lit window strips on the face that looks at the middle
+      for (let i = 0; i < n; i++) {
+        const ww = R(w * 0.3, w * 0.8), y = R(Math.min(8, h * 0.3), h - 2), lx = R(-w / 2 + ww / 2 + 0.3, w / 2 - ww / 2 - 0.3);
+        const p = loc(o, lx, -depth / 2 - 0.06);
+        box(list, p[0], y, p[1], ww, 0.55, 0.12, o.ry, tint(pick(colors), 0.1));
+      }
+    };
+
+    // ground beyond the walls, so a view from above isn't floating in a void
+    box(solid, 0, -0.35, 0, 900, 0.3, 900, 0, tint(SCENERY_GROUND[id] || 0x6a7a5a, 0.08));
+
+    // ---- the scenery of each map ----
+    if (id === "arena") {
+      const tiers = [[7, 0]];
+      for (let k = 0; k < 7; k++) { tiers.push([7 + 4 * k, 8 + 3.4 * k]); tiers.push([11 + 4 * k, 8 + 3.4 * k]); }
+      tiers.push([35, 0]);
+      for (const s of [0, 1]) {   // stadium stands along two sides
+        const o = place(s, 0, 0), len = 2 * (H + 10);
+        poly(solid, o.x, -0.3, o.z, tiers, len, o.ry - PI / 2, tint(0x8f97a6, 0.3));
+        for (let k = 0; k < 7; k++) {   // seat rows
+          const p = loc(o, 0, 7 + 4 * k + 2);
+          box(solid, p[0], 8 + 3.4 * k - 0.3, p[1], len * 0.9, 1.0, 2.2, o.ry, tint(k % 2 ? 0x2f55a4 : 0xb03a3a, 0.35));
+        }
+        const back = loc(o, 0, 35.4);
+        box(solid, back[0], -0.3, back[1], len, 31, 0.8, o.ry, tint(0x777e8c, 0.3));
+        const roof = loc(o, 0, 31);
+        box(solid, roof[0], 30.5, roof[1], len, 0.7, 11, o.ry, tint(0xcfd5de, 0.3));
+        for (let u = -len / 2 + 6; u < len / 2; u += 14) { const p = loc(o, u, 26); box(solid, p[0], -0.3, p[1], 0.8, 31, 0.8, o.ry, tint(0x777e8c, 0.3)); }
+      }
+      walk([2, 3], 30, 55, -10, 2, 20, 40, (o, w) => {   // low green hills on the other two sides, with a few trees
+        cone(solid, o.x, -0.3, o.z, w * 0.75, R(22, 30), 10, tint(pick([0x4f7a42, 0x5b8a46, 0x487040]), 0.3), 1.3, 1, R(0, 6));
+      }, 1);
+      walk([2, 3], 5, 9, 1, 6, 8, 30, (o) => {
+        const h = R(11, 18);
+        cyl(solid, o.x, -0.3, o.z, 0.4, 0.55, h * 0.4, 5, tint(0x5a4632, 0.3));
+        cone(solid, o.x, h * 0.3, o.z, R(3.2, 4.4), h * 0.8, 6, tint(pick([0x35603a, 0x3f6f3f]), 0.3));
+      });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {   // floodlight towers at the corners
+        const x = sx * (H + 6), z = sz * (H + 6), ry = Math.atan2(-x, -z);
+        cyl(solid, x, -0.3, z, 0.35, 0.7, 36, 8, tint(0x70757d, 0.25));
+        box(solid, x, 35.5, z, 6.4, 3.2, 1.2, ry, tint(0x3b3f46, 0.2));
+        const p = loc({ x, z, ry }, 0, 0.65);
+        box(glow, p[0], 36, p[1], 5.6, 2.4, 0.1, ry, tint(0xfff3c8, 0.05));
+      }
+    } else if (id === "courtyard") {
+      const roofs = [0xb4553b, 0x9c4a3a, 0x7b5e52, 0xa86a3c, 0x6b5a66], walls = [0xe6d3b3, 0xd9c2a0, 0xcfae92, 0xe8dcc8, 0xc9b79c];
+      const house = (o, w, h) => {
+        const dep = R(8, 13), p = loc(o, 0, dep / 2 - 6), oc = { x: p[0], z: p[1], ry: o.ry }, roof = pick(roofs);
+        box(solid, p[0], -0.3, p[1], w, h, dep, o.ry, tint(pick(walls), 0.42));
+        const rh = R(3.5, 6);
+        if (rng() < 0.5) poly(solid, p[0], h - 0.3, p[1], [[-w / 2 - 0.4, 0], [w / 2 + 0.4, 0], [0, rh]], dep + 0.8, o.ry, tint(roof, 0.4));
+        else poly(solid, p[0], h - 0.3, p[1], [[-dep / 2 - 0.4, 0], [dep / 2 + 0.4, 0], [0, rh]], w + 0.8, o.ry - PI / 2, tint(roof, 0.4));
+        if (rng() < 0.4) box(solid, p[0] + 1, h - 0.3, p[1], 1.4, rh + 2.5, 1.4, o.ry, tint(0x7d6a5a, 0.3));   // chimney
+        windows(glow, oc, w, h, dep, RI(2, 5), [0xffc766, 0xffb050, 0xffd990]);
+      };
+      walk(ALL, 8, 13, 2, 6, 12, 15, (o, w) => house(o, w, R(10.5, 15)));
+      walk(ALL, 9, 14, 3, 8, 28, 36, (o, w) => house(o, w, R(15, 26)));
+      const t = place(1, -4, 30);   // the bell tower
+      box(solid, t.x, -0.3, t.z, 6.4, 28, 6.4, t.ry, tint(0xd9c9a8, 0.28));
+      box(solid, t.x, 27.5, t.z, 5, 6, 5, t.ry, tint(0xcdbb98, 0.28));
+      for (const [lx, lz] of [[-2.6, 0], [2.6, 0], [0, -2.6], [0, 2.6]]) { const p = loc(t, lx, lz); box(solid, p[0], 28.5, p[1], lz ? 2.4 : 0.3, 3.4, lz ? 0.3 : 2.4, t.ry, tint(0x2a2430, 0.2)); }
+      cone(solid, t.x, 33.2, t.z, 4.4, 11, 4, tint(0x7b4a3c, 0.28), 1, 1, t.ry + PI / 4);
+      { const p = loc(t, 0, -3.3); box(glow, p[0], 17, p[1], 2.4, 2.4, 0.12, t.ry, tint(0xffe2a0, 0.05)); }
+    } else if (id === "foundry") {
+      const bodies = [0x6f6a66, 0x7b6f64, 0x5e6670, 0x6d7076];
+      walk(ALL, 18, 28, 1, 4, 20, 26, (o, w) => {
+        const dep = R(16, 22), h = R(13, 18), p = loc(o, 0, dep / 2 - 8);
+        box(solid, p[0], -0.3, p[1], w, h, dep, o.ry, tint(pick(bodies), 0.22));
+        const nT = Math.max(2, Math.floor(dep / 5));
+        for (let k = 0; k < nT; k++) {   // saw-tooth roof: a short upright face and a long slope, each tooth running along the wall
+          const q = loc(o, 0, -8 + k * (dep / nT));
+          poly(solid, q[0], h - 0.3, q[1], [[0, 0], [dep / nT, 0], [dep / nT, 3.6]], w, o.ry - PI / 2, tint(0x5f5a55, 0.22));
+        }
+        if (rng() < 0.5) { const q = loc(o, 0, -8.06); box(glow, q[0], 0, q[1], 5, 5, 0.1, o.ry, tint(0xff9a3c, 0.15)); }
+      });
+      for (const [s, u, d] of [[0, -22, 30], [1, 14, 38], [2, 8, 32], [3, -18, 40]]) {   // smokestacks
+        const o = place(s, u, d), h = R(46, 58);
+        cyl(solid, o.x, -0.3, o.z, 1.9, 3.2, h, 10, tint(0x8c5a46, 0.28));
+        cyl(solid, o.x, h - 14, o.z, 2.05, 2.25, 4, 10, tint(0xe8e2d6, 0.25));
+        cyl(solid, o.x, h - 8, o.z, 1.95, 2.1, 4, 10, tint(0xb03a30, 0.25));
+        cyl(solid, o.x, h - 0.4, o.z, 2.3, 1.9, 0.6, 10, tint(0x2e2e30, 0.25));
+        for (let k = 0; k < 3; k++) { const g = new THREE.IcosahedronGeometry(R(3, 5), 1); g.scale(1.2, 0.8, 1); put(solid, g, o.x + 3 + k * 5, h + 3 + k * 2.5, o.z + R(-2, 2), 0, tint(0xaaa7a2, 0.45)); }
+      }
+    } else if (id === "rooftops") {
+      const cols = [0x6c7a8c, 0x7d8794, 0x5f6b7a, 0x8a8f96, 0x9a8f84, 0x667386];
+      const tower = (o, w, h0, h1) => {
+        const dep = R(8, 14), h = R(h0, h1), oc = { x: o.x, z: o.z, ry: o.ry };
+        box(solid, o.x, -0.3, o.z, w, h, dep, o.ry, tint(pick(cols), 0.25));
+        if (rng() < 0.6) box(solid, o.x, h - 0.3, o.z, w * 0.6, R(3, 8), dep * 0.6, o.ry, tint(0x6a717c, 0.25));
+        if (rng() < 0.3) cyl(solid, o.x, h - 0.3, o.z, 0.12, 0.2, R(8, 16), 4, tint(0x555a62, 0.25));
+        if (rng() < 0.5) windows(glow, oc, w, h, dep, RI(2, 5), [0xffe0a0, 0xfff0c8, 0xbfe0ff, 0xffd080]);
+      };
+      walk(ALL, 8, 15, 0.2, 2, 12, 20, (o, w) => tower(o, w, 22, 48));
+      walk(ALL, 10, 18, 0.5, 3, 34, 55, (o, w) => tower(o, w, 40, 90));
+    } else if (id === "harbour") {
+      const cont = [0xb5412f, 0x2f5f9e, 0xd18a2e, 0x3f7a54, 0xe6e2d8, 0x8a3b5a];
+      box(solid, 0, -0.4, E0 + 16 + 55, 2 * (H + 130), 0.4, 110, 0, tint(0x3b5f78, 0.1));   // the water
+      const ship = (u, d, Ln, W, ch) => {
+        const o = place(0, u, d), x0 = o.x, z0 = o.z;
+        polyY(solid, x0, -1.2, z0, [[-Ln / 2, -W / 2], [Ln / 2 - W, -W / 2], [Ln / 2, 0], [Ln / 2 - W, W / 2], [-Ln / 2, W / 2]], 12, 0, tint(0x2c3a48, 0.25));
+        polyY(solid, x0, -1.2, z0, [[-Ln / 2 - 0.1, -W / 2 - 0.1], [Ln / 2 - W, -W / 2 - 0.1], [Ln / 2 + 0.1, 0], [Ln / 2 - W, W / 2 + 0.1], [-Ln / 2 - 0.1, W / 2 + 0.1]], 3, 0, tint(0x8a2f26, 0.25));
+        const nc = Math.floor((Ln - W - 16) / 6.4);
+        for (let i = 0; i < nc; i++) for (let j = -1; j <= 1; j += 2) {
+          const hgt = RI(1, ch);
+          for (let k = 0; k < hgt; k++) box(solid, x0 - Ln / 2 + 16 + i * 6.4, 10.8 + k * 2.65, z0 + j * 3.2, 6.1, 2.6, 2.9, 0, tint(pick(cont), 0.28));
+        }
+        box(solid, x0 - Ln / 2 + 6, 10.8, z0, 10, 17, W - 2, 0, tint(0xe8e6e0, 0.25));
+        box(glow, x0 - Ln / 2 + 11.1, 22, z0, 0.1, 1.2, W - 3, 0, tint(0xffe0a0, 0.1));
+        cyl(solid, x0 - Ln / 2 + 4, 27.8, z0, 1.6, 2, 5, 8, tint(0xb5412f, 0.25));
+      };
+      ship(-24, 28, 64, 14, 4); ship(46, 32, 50, 13, 5);
+      for (const u of [-42, -12, 18, 46]) {   // quay cranes with the boom out over the water
+        const o = place(0, u, 9), c = tint(0xc4502f, 0.26), dk = tint(0x5a5f66, 0.25), P = (lx, y, lz) => { const p = loc(o, lx, lz); return [p[0], y, p[1]]; };
+        for (const lx of [-8, 8]) for (const lz of [-6, 6]) strut(solid, P(lx, -0.3, lz), P(lx, 34, 0), 1.3, c);
+        for (const lz of [-3.6, 3.6]) { const p = loc(o, 0, lz); box(solid, p[0], 13.5, p[1], 17, 1, 1, o.ry, dk); }
+        const t = loc(o, 0, 0); box(solid, t[0], 33, t[1], 19, 2, 2.2, o.ry, c);
+        const b = loc(o, 0, 16); box(solid, b[0], 34, b[1], 3.6, 2.4, 48, o.ry, c);
+        strut(solid, P(0, 34, 0), P(0, 52, 0), 1.6, c);
+        strut(solid, P(0, 52, 0), P(0, 36, -8), 0.7, dk); strut(solid, P(0, 52, 0), P(0, 36, 40), 0.7, dk);
+        const cab = loc(o, 0, 22); box(solid, cab[0], 29.5, cab[1], 4.5, 4.5, 6, o.ry, dk);
+        const cb = loc(o, 0, 2); box(solid, cb[0], 36, cb[1], 4, 3, 6, o.ry, tint(0xe8e2d6, 0.25));
+      }
+      walk([1, 2, 3], 18, 30, 3, 10, 14, 34, (o, w) => {   // warehouses on the land sides
+        const h = R(15, 21), dep = R(14, 20);
+        box(solid, o.x, -0.3, o.z, w, h, dep, o.ry, tint(pick([0x8a8d90, 0x9a8a7a, 0x7c8590]), 0.3));
+        poly(solid, o.x, h - 0.3, o.z, [[-w / 2, 0], [w / 2, 0], [0, 3]], dep, o.ry, tint(0x6a6e72, 0.3));
+      });
+      for (const [s, u] of [[1, -20], [2, 20], [3, -20], [1, 30]]) {   // light masts
+        const o = place(s, u, 6);
+        cyl(solid, o.x, -0.3, o.z, 0.25, 0.4, 28, 6, tint(0x70757d, 0.25));
+        box(solid, o.x, 27.6, o.z, 3.6, 1.4, 0.6, o.ry, tint(0x3b3f46, 0.2));
+        const p = loc(o, 0, -0.35); box(glow, p[0], 27.8, p[1], 3.2, 1.0, 0.08, o.ry, tint(0xfff0c0, 0.05));
+      }
+    } else if (id === "moonbase") {
+      walk(ALL, 40, 70, -15, -5, 18, 40, (o, w) => {   // a ring of crater ridges: broad, irregular, two cones to a ridge
+        const c = tint(pick([0x74747c, 0x6a6a72, 0x7c7c84]), 0.1), h = R(32, 50), r = w * 0.7;
+        cone(solid, o.x, -0.3, o.z, r, h, 7, c, R(0.8, 1.4), R(0.8, 1.2), R(0, 6));
+        cone(solid, o.x + R(-0.3, 0.3) * w, -0.3, o.z + R(-0.3, 0.3) * w, r * 0.7, h * R(0.55, 0.85), 5, c, 1, 1, R(0, 6));
+      }, 1.1);
+      walk(ALL, 80, 120, -30, 0, 70, 90, (o, w) => cone(solid, o.x, -0.3, o.z, w * 0.6, R(50, 85), 7, tint(0x62626a, 0.3), 1.2, 1, R(0, 6)), 0.8);
+      const g = new THREE.SphereGeometry(40, 28, 20), pos = g.attributes.position, col = [], L = new THREE.Vector3(0.6, 0.5, 0.6).normalize(), n = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {   // the Earth: blue, a little green, white cloud, a white pole, shaded to one side, no lighting
+        n.fromBufferAttribute(pos, i).normalize();
+        const land = Math.sin(3 * n.x + 1) * Math.sin(4 * n.y) + Math.sin(5 * n.z + 2) > 1.0, cloud = Math.sin(2.5 * n.x + n.z * 3) * Math.cos(4 * n.y + 1) > 0.4;
+        const c = new THREE.Color(land ? 0x4f8a4a : 0x2a62c4);
+        if (cloud) c.lerp(new THREE.Color(0xffffff), 0.8);
+        if (n.y < -0.82) c.set(0xf2f6fa);
+        c.multiplyScalar(0.55 + 0.45 * Math.max(0, n.dot(L)));
+        col.push(c.r, c.g, c.b);
+      }
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      const earth = new THREE.Mesh(g, sceneryEarthMat);
+      earth.position.set(0.5, 0.3, -0.8).setLength(330);
+      earth.matrixAutoUpdate = false; earth.updateMatrix(); earth.renderOrder = -1;
+      sceneryGroup.add(earth);
+    } else if (id === "icelake" || id === "summit") {
+      const rocks = id === "icelake" ? [0x6f7885, 0x7d8792, 0x626b78] : [0x6b6f76, 0x7a7b80, 0x5f666e];
+      const peak = (o, r, h, seg, k, snowK) => {   // a cone with a snow cap on a cone of the same slope
+        const sx = R(0.9, 1.3), sz = R(0.9, 1.2), ry = R(0, 6);
+        cone(solid, o.x, -0.3, o.z, r, h, seg, tint(pick(rocks), k), sx, sz, ry);
+        cone(solid, o.x, h * 0.55 - 0.3, o.z, r * 0.45 * 1.04, h * 0.45 + 0.6, seg, tint(0xf3f7fb, snowK), sx, sz, ry);
+        if (id === "summit" && k < 0.3) cone(solid, o.x, -0.3, o.z, r * 1.06, h * 0.3, seg, tint(0x35553a, k), sx, sz, ry);   // forest on the lower slope
+      };
+      walk(ALL, 40, 70, -15, -5, 25, 55, (o, w) => peak(o, w * 0.55, R(40, 75), RI(6, 8), 0.22, 0.12), 0.85);
+      walk(ALL, 80, 130, -40, -10, 80, 110, (o, w) => peak(o, w * 0.55, R(70, 110), 7, 0.4, 0.3), 0.85);
+      if (id === "summit") walk(ALL, 5, 9, 0, 3, 8, 22, (o) => {   // pines at the foot
+        const h = R(14, 24);
+        cyl(solid, o.x, -0.3, o.z, 0.4, 0.6, h * 0.3, 5, tint(0x4a3a2a, 0.3));
+        cone(solid, o.x, h * 0.2, o.z, R(3, 4.2), h * 0.85, 6, tint(pick([0x2a4a30, 0x32583a]), 0.3));
+      });
+    } else if (id === "canyon") {
+      const reds = [0xb0502f, 0xc9703c, 0x9c4430, 0xd89a5a, 0xa8442b];
+      walk(ALL, 40, 70, -12, -2, 22, 45, (o, w) => {   // banded mesas and buttes
+        const r = w * 0.5, h1 = R(22, 32), h2 = R(12, 20), h3 = R(6, 12), seg = RI(8, 11);
+        cyl(solid, o.x, -0.3, o.z, r * 0.85, r, h1, seg, tint(pick(reds), 0.2));
+        cyl(solid, o.x, h1 - 0.3, o.z, r * 0.75, r * 0.85, h2, seg, tint(pick(reds), 0.2));
+        if (rng() < 0.4) cone(solid, o.x, h1 + h2 - 0.3, o.z, r * 0.75, h3 * 2.2, seg, tint(pick(reds), 0.2));
+        else cyl(solid, o.x, h1 + h2 - 0.3, o.z, r * 0.7, r * 0.75, h3, seg, tint(0xd89a5a, 0.2));
+      }, 0.6);
+      walk(ALL, 70, 120, -30, -5, 85, 120, (o, w) => {   // distant ridges
+        const h = R(55, 90);
+        poly(solid, o.x, -0.3, o.z, [[-w / 2, 0], [-w * 0.15, h], [w * 0.1, h * 0.85], [w / 2, 0]], R(30, 50), o.ry, tint(pick(reds), 0.4));
+      });
+    } else if (id === "range") {
+      for (const s of ALL) {   // the earth berm right behind the wall
+        const o = place(s, 0, 0);
+        poly(solid, o.x, -0.3, o.z, [[0.3, 0], [6, 10.3], [13, 10.3], [24, 0]], 2 * (E0 + 20), o.ry - PI / 2, tint(0x6e5a3e, 0.2));
+      }
+      const pine = (o, big) => {
+        const s = R(0.9, 1.5) * big, trunk = 4 * s, gcol = tint(pick([0x2f4d2e, 0x365a34, 0x2a4529]), 0.3);
+        cyl(solid, o.x, -0.3, o.z, 0.3 * s, 0.5 * s, trunk, 5, tint(0x4a3a2a, 0.3));
+        cone(solid, o.x, trunk - 0.5, o.z, 3.4 * s, 8 * s, 6, gcol);
+        cone(solid, o.x, trunk + 5 * s, o.z, 2.7 * s, 7 * s, 6, gcol);
+        cone(solid, o.x, trunk + 9 * s, o.z, 1.9 * s, 6 * s, 6, gcol);
+      };
+      walk(ALL, 3.5, 6, 0, 1.5, 14, 20, (o) => pine(o, 1));
+      walk(ALL, 4, 7, 0, 2, 24, 34, (o) => pine(o, 1.3));
+    } else if (id === "greenhouse") {
+      const greens = [0x4f8f3c, 0x5fa047, 0x3f7a35, 0x6aa84a, 0xb88a3a];
+      const tree = (o, big) => {
+        const h = R(11, 18) * big;
+        cyl(solid, o.x, -0.3, o.z, 0.45, 0.7, h * 0.45, 6, tint(0x5a4632, 0.25));
+        if (rng() < 0.65) { const g = new THREE.IcosahedronGeometry(R(4.5, 7) * big, 1); g.scale(1, R(0.9, 1.2), 1); put(solid, g, o.x, h * 0.62, o.z, R(0, 6), tint(pick(greens), 0.25)); }
+        else cone(solid, o.x, h * 0.3, o.z, R(3.5, 5) * big, h * 0.8, 7, tint(0x2f5f38, 0.25));
+      };
+      walk(ALL, 6, 10, 0, 2, 10, 14, (o) => tree(o, 1));
+      walk(ALL, 8, 14, 0, 3, 22, 34, (o) => tree(o, 1.5));
+      walk(ALL, 60, 90, -30, -10, 70, 100, (o, w) => cone(solid, o.x, -0.3, o.z, w * 0.55, R(25, 40), 8, tint(0x6f9a5a, 0.4), 1.4, 1, R(0, 6)), 0.8);
+    }
+
+    const mergeInto = (list, mat) => {
+      if (!list.length) return;
+      let total = 0;
+      for (const g of list) total += g.attributes.position.count;
+      const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+      let off = 0;
+      for (const g of list) {
+        pos.set(g.attributes.position.array, off * 3); nor.set(g.attributes.normal.array, off * 3); col.set(g.attributes.color.array, off * 3);
+        off += g.attributes.position.count; g.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = false; mesh.receiveShadow = false; mesh.matrixAutoUpdate = false;
+      sceneryGroup.add(mesh);
+    };
+    mergeInto(solid, scenerySolidMat);
+    mergeInto(glow, sceneryGlowMat);
+  }
+
   // empty the level and build a map. opts.keepPlayer: leave the player where they are (replays do)
   function loadMap(id, opts) {
     const m = MAPS[id] || MAPS.arena;
@@ -1918,6 +2226,7 @@
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => { if (mt.map) mt.map.dispose(); mt.dispose(); });
     });
     levelGroup.clear();
+    clearScenery();
     levelMats.clear(); waterAnim.length = 0;
     if (!first) clearUtility();   // (smoke and a flash from the last map are gone; the first map comes before they are set up)
     groundMeshes.length = 0; wallBoxes.length = 0; bounceBoxes.length = 0; ramps.length = 0; jumpPads.length = 0; ladders.length = 0; movers.length = 0; portals.length = 0; boosts.length = 0; gates.length = 0;
@@ -1959,6 +2268,7 @@
     for (const a of m.portals || []) addPortalPair(a);
     for (const a of m.boosts || []) addBoost(a);
     mergeLevelMeshes();
+    buildScenery(m);
     SPAWNS = m.spawns;
     PLAYER_SPAWN.set(m.playerSpawn[0], 1.7, m.playerSpawn[1]);
     const e = H + 10;   // the shadow camera has to cover the whole map
