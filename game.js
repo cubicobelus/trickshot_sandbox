@@ -9583,9 +9583,15 @@
       const r = (AV_HAND_HOLD[id] || AV_HAND_HOLD.default).r;
       P(B(0.04, 0.11, 0.05), dark, 0, -0.085, r[2] + 0.01, 0.3);
     }
+    for (const c of g.children) if (c !== g.userData.scope) { c.updateMatrix(); c.matrixAutoUpdate = false; }   // (the parts never move on their own; the scope is resized by attachments)
     g.position.set(0.24, -0.25, -0.1);
     g.visible = false;
+    skipWhileHidden(g);
     return g;
+  }
+  // a held thing that is not out costs nothing per frame: its matrices are only worked out while it is shown
+  function skipWhileHidden(g) {
+    g.updateMatrixWorld = function (force) { if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force); };
   }
   const AV_GUN_GEO = new Map(), AV_GRIP = new Set(["rifle", "ar", "smg", "dmr", "burst", "lmg", "ak", "launcher", "railgun", "crossbow", "combat"]);
 
@@ -9610,14 +9616,72 @@
     sawed: { r: [0, -0.1, 0.08], l: [0, -0.04, -0.16] }, combat: { r: [0, -0.07, 0.15], l: [0, -0.05, -0.45] }, mpistol: { r: [0, -0.1, 0.04], l: [0, -0.15, 0.0] }, bow: { r: [0, -0.02, 0.0], l: [0, 0.0, 0.3] },
     knife: { r: [0, 0, 0.02], l: null }, grapple: { r: [0, -0.04, 0.02], l: null },
   };
+  // Bakes parts [geometry, look, x, y, z, rx, ry, rz, sx, sy, sz] that move rigidly together into one geometry. Each vertex carries its own
+  // colour, roughness and metalness (see avatarBodyMaterial), so the whole group is one draw call whatever it is made of.
+  let AV_BODY = null;
+  const AV_LOOK = { suit: [0xffffff, 0.7, 0, 1], dark: [0x2b2d33, 0.7, 0, 0], skin: [0xe0b894, 0.8, 0, 0], boot: [0x15161a, 0.85, 0, 0], vest: [0x3a3d45, 0.6, 0.2, 0], lens: [0x14161a, 0.15, 0.6, 0] };   // colour, roughness, metalness, 1 = takes the player's colour
+  function tagBody(geo, mk) {
+    const L = AV_LOOK[mk], n = geo.attributes.position.count, c = new THREE.Color(L[0]), col = new Float32Array(n * 3), pbr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; pbr[i * 3] = L[1]; pbr[i * 3 + 1] = L[2]; pbr[i * 3 + 2] = L[3]; }
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setAttribute("avPbr", new THREE.BufferAttribute(pbr, 3));
+    return geo;
+  }
+  function avatarBodyMaterial(suitColor) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true }), suit = new THREE.Color(suitColor);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.avSuit = { value: suit };
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "attribute vec3 avPbr;\nvarying vec3 vAv;\n#include <common>").replace("#include <begin_vertex>", "#include <begin_vertex>\nvAv = avPbr;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "varying vec3 vAv;\nuniform vec3 avSuit;\n#include <common>")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), avSuit, vAv.z);")
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = vAv.x;")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = vAv.y;");
+    };
+    m.customProgramCacheKey = () => "avatarBody";
+    return m;
+  }
+  function bakeParts(parts) {
+    const list = [], q = new THREE.Quaternion(), e = new THREE.Euler(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), mx = new THREE.Matrix4();
+    for (const [geo, mk, x, y, z, rx, ry, rz, sx, sy, sz] of parts) {
+      mx.compose(pv.set(x, y, z), q.setFromEuler(e.set(rx || 0, ry || 0, rz || 0)), sv.set(sx || 1, sy || 1, sz || 1));
+      const gg = geo.index ? geo.toNonIndexed() : geo.clone();
+      gg.applyMatrix4(mx); tagBody(gg, mk);
+      list.push(gg);
+    }
+    let n = 0; for (const gg of list) n += gg.attributes.position.count;
+    const out = {};
+    for (const k of ["position", "normal", "color", "avPbr"]) out[k] = new Float32Array(n * 3);
+    const uv = new Float32Array(n * 2);
+    let o = 0;
+    for (const gg of list) {
+      for (const k of ["position", "normal", "color", "avPbr"]) out[k].set(gg.attributes[k].array, o * 3);
+      if (gg.attributes.uv) uv.set(gg.attributes.uv.array, o * 2);
+      o += gg.attributes.position.count; gg.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    for (const k of ["position", "normal", "color", "avPbr"]) geo.setAttribute(k, new THREE.BufferAttribute(out[k], 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    return geo;
+  }
+  function bakeAvatarBody(A) {
+    const HP = Math.PI / 2;
+    tagBody(A.upper, "suit"); tagBody(A.fore, "dark"); tagBody(A.glove, "boot");   // (the arms are single pieces, posed every frame)
+    return {
+      leg: bakeParts([[A.thigh, "dark", 0, -0.18, 0], [A.knee, "vest", 0, -0.39, -0.045, -1.35], [A.shin, "dark", 0, -0.52, 0.01], [A.boot, "boot", 0, -0.67, -0.04]]),
+      torso: bakeParts([[A.pelvis, "dark", 0, 0.08, 0], [A.belt, "boot", 0, 0.19, 0],
+        ...[-0.15, 0, 0.15].map((px) => [A.pouch, "vest", px, 0.17, -0.18]),
+        [A.chest, "suit", 0, 0.45, 0], [A.plate, "vest", 0, 0.47, -0.17], [A.pack, "vest", 0, 0.45, 0.19], [A.collar, "dark", 0, 0.7, 0, HP],
+        ...[-1, 1].map((sx) => [A.shoulder, "suit", sx * 0.31, 0.64, 0])]),
+      head: bakeParts([[A.neck, "skin", 0, 0, 0], [A.head, "skin", 0, 0.14, 0, 0, 0, 0, 1, 1.08, 1.05],
+        ...[-1, 1].map((sx) => [A.ear, "skin", sx * 0.17, 0.13, 0]),
+        [A.helmet, "suit", 0, 0.16, 0.01], [A.brim, "dark", 0, 0.165, 0.01, HP], [A.visor, "lens", 0, 0.13, 0.005, 0, Math.PI, 0]]),
+    };
+  }
   function makeAvatar(p) {
     const g = new THREE.Group();
     g.rotation.order = "YXZ";   // turn first, then tip: a hit player falls over backwards from the feet
-    const suit = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.7 });
+    const body = avatarBodyMaterial(p.color);   // one material for the whole body: every piece carries its own colour, roughness and metalness
     const dark = new THREE.MeshStandardMaterial({ color: 0x2b2d33, roughness: 0.7 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe0b894, roughness: 0.8 });
-    const boot = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 });
-    const vest = new THREE.MeshStandardMaterial({ color: 0x3a3d45, roughness: 0.6, metalness: 0.2 });
     const legs = [];
     // a body of tapered, rounded pieces (not boxes): it reads as a person in gear at any distance
     const AVG = AV_GEO || (AV_GEO = {
@@ -9632,32 +9696,19 @@
       visor: new THREE.CylinderGeometry(0.182, 0.182, 0.07, 16, 1, true, -0.85, 1.7), ear: bevelBox(0.03, 0.08, 0.07, 0.01),
       upper: new THREE.CylinderGeometry(0.062, 0.054, 1, 10), fore: new THREE.CylinderGeometry(0.052, 0.042, 1, 10), glove: bevelBox(0.07, 0.09, 0.1, 0.025),
     });
-    const lens = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.15, metalness: 0.6 });
+    const AVB = AV_BODY || (AV_BODY = bakeAvatarBody(AVG));
+    // the pieces that move together are baked into one mesh (a handful of draw calls a player instead of thirty)
+    const addBaked = (parent, geo) => { const m = new THREE.Mesh(geo, body); m.matrixAutoUpdate = false; parent.add(m); };
     for (const sx of [-1, 1]) {   // each leg hangs from the hip so it can swing
       const hip = new THREE.Group(); hip.position.set(sx * 0.12, 0.74, 0); g.add(hip);
-      addPart(hip, AVG.thigh, dark, 0, -0.18, 0);
-      addPart(hip, AVG.knee, vest, 0, -0.39, -0.045, -1.35, 0, 0);   // a knee pad
-      addPart(hip, AVG.shin, dark, 0, -0.52, 0.01);
-      addPart(hip, AVG.boot, boot, 0, -0.67, -0.04);
+      addBaked(hip, AVB.leg);   // thigh, knee pad, shin and boot
       legs.push(hip);
     }
     const torso = new THREE.Group(); torso.position.set(0, 0.74, 0); g.add(torso);
-    addPart(torso, AVG.pelvis, dark, 0, 0.08, 0);                // hips
-    addPart(torso, AVG.belt, boot, 0, 0.19, 0);                  // the belt, with pouches
-    for (const px of [-0.15, 0, 0.15]) addPart(torso, AVG.pouch, vest, px, 0.17, -0.18);
-    addPart(torso, AVG.chest, suit, 0, 0.45, 0);                 // chest, in their colour, narrower at the waist
-    addPart(torso, AVG.plate, vest, 0, 0.47, -0.17);             // a vest plate on the front
-    addPart(torso, AVG.pack, vest, 0, 0.45, 0.19);               // and a pack on the back
-    addPart(torso, AVG.collar, dark, 0, 0.7, 0, HALF_PI, 0, 0);
-    for (const sx of [-1, 1]) addPart(torso, AVG.shoulder, suit, sx * 0.31, 0.64, 0);   // round shoulders
+    addBaked(torso, AVB.torso);   // hips, belt with pouches, chest, vest plate, pack, collar and round shoulders
     const headPivot = new THREE.Group();
     headPivot.position.set(0, 1.5, 0);
-    addPart(headPivot, AVG.neck, skin, 0, 0.0, 0);
-    addPart(headPivot, AVG.head, skin, 0, 0.14, 0).scale.set(1, 1.08, 1.05);
-    for (const sx of [-1, 1]) addPart(headPivot, AVG.ear, skin, sx * 0.17, 0.13, 0);
-    addPart(headPivot, AVG.helmet, suit, 0, 0.16, 0.01);        // a helmet in their colour, with a rim
-    addPart(headPivot, AVG.brim, dark, 0, 0.165, 0.01, HALF_PI, 0, 0);
-    addPart(headPivot, AVG.visor, lens, 0, 0.13, 0.005, 0, Math.PI, 0);   // goggles across the eyes: they show which way they face
+    addBaked(headPivot, AVB.head);   // neck, head, ears, helmet with a rim, and goggles across the eyes (they show which way they face)
     const steel = new THREE.MeshStandardMaterial({ color: 0x4a4e57, roughness: 0.5, metalness: 0.5 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.8 });
     const guns = {};
@@ -9666,21 +9717,21 @@
     addPart(launcher, new THREE.CylinderGeometry(0.03, 0.03, 0.5, 10), dark, 0, 0, -0.2, Math.PI / 2, 0, 0);
     addPart(launcher, bevelBox(0.04, 0.1, 0.05), steel, 0, -0.07, 0.02);
     launcher.position.set(AV_GUN_X, -0.25, -0.1);
-    launcher.visible = false;
+    launcher.visible = false; skipWhileHidden(launcher);
     headPivot.add(launcher);
     const knife = new THREE.Group();
     addPart(knife, bevelBox(0.035, 0.07, 0.3), metalMid, 0, 0, -0.2);
     knife.position.set(AV_GUN_X, -0.25, -0.1);
-    knife.visible = false;
+    knife.visible = false; skipWhileHidden(knife);
     headPivot.add(knife);
     for (const id of GUNS) guns[id].position.x = AV_GUN_X;
     g.add(headPivot);
     // two arms: an upper arm in their colour, a forearm and a glove
     const arms = [];
     for (const sx of [-1, 1]) {
-      const upper = addPart(g, AVG.upper, suit, 0, 0, 0);
-      const fore = addPart(g, AVG.fore, dark, 0, 0, 0);
-      const hand = addPart(g, AVG.glove, boot, 0, 0, 0);
+      const upper = addPart(g, AVG.upper, body, 0, 0, 0);
+      const fore = addPart(g, AVG.fore, body, 0, 0, 0);
+      const hand = addPart(g, AVG.glove, body, 0, 0, 0);
       arms.push({ sx, upper, fore, hand, shoulder: new THREE.Vector3(sx * 0.34, 1.38, 0) });
     }
     g.userData.pivot = headPivot;
