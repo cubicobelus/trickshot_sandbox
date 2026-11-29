@@ -2233,6 +2233,18 @@
     mergeInto(glow, sceneryGlowMat);
   }
 
+  // Nothing in the level or the scenery moves once it is built (but the moving platforms, gates and the pads' rising rings), so their local
+  // matrices are worked out once and never again. The scene never moves either: without that, three.js recomputes every world matrix every frame.
+  function freezeLevel() {
+    const moving = new Set();
+    for (const mv of movers) moving.add(mv.mesh);
+    for (const g of gates) moving.add(g.mesh);
+    for (const p of jumpPads) for (const r of p.rings) moving.add(r);
+    const freeze = (o) => { if (moving.has(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; for (const c of o.children) freeze(c); };
+    freeze(levelGroup); freeze(sceneryGroup);
+    scene.matrixAutoUpdate = false;
+  }
+
   // empty the level and build a map. opts.keepPlayer: leave the player where they are (replays do)
   function loadMap(id, opts) {
     const m = MAPS[id] || MAPS.arena;
@@ -2287,6 +2299,7 @@
     for (const a of m.boosts || []) addBoost(a);
     mergeLevelMeshes();
     buildScenery(m);
+    freezeLevel();
     SPAWNS = m.spawns;
     PLAYER_SPAWN.set(m.playerSpawn[0], 1.7, m.playerSpawn[1]);
     const e = H + 10;   // the shadow camera has to cover the whole map
@@ -3794,7 +3807,7 @@
   // flips face winding for negative scale, so the models still render correctly)
   const viewmodelRoot = new THREE.Group();
   camera.add(viewmodelRoot);
-  for (const g of HELD) { viewmodelRoot.add(g); g.visible = g === rifleGroup; }
+  for (const g of HELD) { viewmodelRoot.add(g); g.visible = g === rifleGroup; skipWhileHidden(g); }   // (a gun that is not out costs nothing per frame)
   camera.add(muzzleLight);
 
   // the grapple: a slim spy-gadget launcher, a black tube with silver bands and a small grip
@@ -3808,7 +3821,7 @@
   addPart(grappleGroup, new THREE.ConeGeometry(0.014, 0.1, 8), spearSteelHeld, 0, 0.01, -0.38, -HALF_PI, 0, 0);   // the spear tip, peeking out
   addHands(grappleGroup, [0, -0.05, 0.03]);
   grappleGroup.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
-  grappleGroup.visible = false;
+  grappleGroup.visible = false; skipWhileHidden(grappleGroup);
   viewmodelRoot.add(grappleGroup);
 
   // ---- inspect animation sets (3 per weapon, picked at random) ----
