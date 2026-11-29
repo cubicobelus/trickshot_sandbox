@@ -2031,13 +2031,10 @@
         box(solid, roof[0], 30.5, roof[1], len, 0.7, 11, o.ry, tint(0xcfd5de, 0.3));
         for (let u = -len / 2 + 6; u < len / 2; u += 14) { const p = loc(o, u, 26); box(solid, p[0], -0.3, p[1], 0.8, 31, 0.8, o.ry, tint(0x777e8c, 0.3)); }
       }
-      walk([2, 3], 30, 55, -10, 2, 20, 40, (o, w) => {   // low green hills on the other two sides, with a few trees
-        cone(solid, o.x, -0.3, o.z, w * 0.75, R(22, 30), 10, tint(pick([0x4f7a42, 0x5b8a46, 0x487040]), 0.3), 1.3, 1, R(0, 6));
-      }, 1);
       walk([2, 3], 5, 9, 1, 6, 8, 30, (o) => {
-        const h = R(11, 18);
+        const h = R(9, 14);
         cyl(solid, o.x, -0.3, o.z, 0.4, 0.55, h * 0.4, 5, tint(0x5a4632, 0.3));
-        cone(solid, o.x, h * 0.3, o.z, R(3.2, 4.4), h * 0.8, 6, tint(pick([0x35603a, 0x3f6f3f]), 0.3));
+        cone(solid, o.x, h * 0.3, o.z, h * 0.3, h * 0.8, 6, tint(pick([0x35603a, 0x3f6f3f]), 0.3));
       });
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {   // floodlight towers at the corners
         const x = sx * (H + 6), z = sz * (H + 6), ry = Math.atan2(-x, -z);
@@ -2136,12 +2133,15 @@
         const p = loc(o, 0, -0.35); box(glow, p[0], 27.8, p[1], 3.2, 1.0, 0.08, o.ry, tint(0xfff0c0, 0.05));
       }
     } else if (id === "moonbase") {
-      walk(ALL, 40, 70, -15, -5, 18, 40, (o, w) => {   // a ring of crater ridges: broad, irregular, two cones to a ridge
-        const c = tint(pick([0x74747c, 0x6a6a72, 0x7c7c84]), 0.1), h = R(32, 50), r = w * 0.7;
-        cone(solid, o.x, -0.3, o.z, r, h, 7, c, R(0.8, 1.4), R(0.8, 1.2), R(0, 6));
-        cone(solid, o.x + R(-0.3, 0.3) * w, -0.3, o.z + R(-0.3, 0.3) * w, r * 0.7, h * R(0.55, 0.85), 5, c, 1, 1, R(0, 6));
-      }, 1.1);
-      walk(ALL, 80, 120, -30, 0, 70, 90, (o, w) => cone(solid, o.x, -0.3, o.z, w * 0.6, R(50, 85), 7, tint(0x62626a, 0.3), 1.2, 1, R(0, 6)), 0.8);
+      walk(ALL, 22, 44, -6, 2, 9, 15, (o, w) => {   // a ring of low, wide, irregular crater rims just over the wall top
+        const h = wh + R(2, 6), len = R(9, 14), c = tint(pick([0x74747c, 0x6a6a72, 0x7c7c84]), 0.1);
+        poly(solid, o.x, -0.3, o.z, [[-w / 2, 0], [-w * 0.32, h * 0.8], [-w * 0.12, h], [w * 0.12, h * 0.82], [w * 0.34, h * 0.95], [w / 2, 0]], len, o.ry, c);
+      }, 0.04);
+      walk(ALL, 50, 90, -20, 0, 40, 60, (o, w) => {   // a few taller rims far out
+        if (rng() < 0.6) return;
+        const h = wh + R(12, 26);
+        poly(solid, o.x, -0.3, o.z, [[-w / 2, 0], [-w * 0.2, h * 0.7], [0, h], [w * 0.25, h * 0.75], [w / 2, 0]], R(14, 24), o.ry, tint(0x62626a, 0.25));
+      }, 0.05);
       const g = new THREE.SphereGeometry(40, 28, 20), pos = g.attributes.position, col = [], L = new THREE.Vector3(0.6, 0.5, 0.6).normalize(), n = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {   // the Earth: blue, a little green, white cloud, a white pole, shaded to one side, no lighting
         n.fromBufferAttribute(pos, i).normalize();
@@ -2163,14 +2163,13 @@
         const sx = R(0.9, 1.3), sz = R(0.9, 1.2), ry = R(0, 6);
         cone(solid, o.x, -0.3, o.z, r, h, seg, tint(pick(rocks), k), sx, sz, ry);
         cone(solid, o.x, h * 0.55 - 0.3, o.z, r * 0.45 * 1.04, h * 0.45 + 0.6, seg, tint(0xf3f7fb, snowK), sx, sz, ry);
-        if (id === "summit" && k < 0.3) cone(solid, o.x, -0.3, o.z, r * 1.06, h * 0.3, seg, tint(0x35553a, k), sx, sz, ry);   // forest on the lower slope
       };
-      walk(ALL, 40, 70, -15, -5, 25, 55, (o, w) => peak(o, w * 0.55, R(40, 75), RI(6, 8), 0.22, 0.12), 0.85);
-      walk(ALL, 80, 130, -40, -10, 80, 110, (o, w) => peak(o, w * 0.55, R(70, 110), 7, 0.4, 0.3), 0.85);
+      walk(ALL, 30, 70, -15, 4, 40, 70, (o, w) => peak(o, w * 0.55, R(22, 42) * (rng() < 0.18 ? 1.7 : 1), RI(6, 8), 0.22, 0.12), 0.85);
+      walk(ALL, 70, 130, -30, 5, 110, 140, (o, w) => peak(o, w * 0.55, R(40, 70) * (rng() < 0.2 ? 1.5 : 1), 7, 0.4, 0.3), 0.85);
       if (id === "summit") walk(ALL, 5, 9, 0, 3, 8, 22, (o) => {   // pines at the foot
-        const h = R(14, 24);
+        const h = R(9, 15);
         cyl(solid, o.x, -0.3, o.z, 0.4, 0.6, h * 0.3, 5, tint(0x4a3a2a, 0.3));
-        cone(solid, o.x, h * 0.2, o.z, R(3, 4.2), h * 0.85, 6, tint(pick([0x2a4a30, 0x32583a]), 0.3));
+        cone(solid, o.x, h * 0.2, o.z, h * 0.3, h * 0.85, 6, tint(pick([0x2a4a30, 0x32583a]), 0.3));
       });
     } else if (id === "canyon") {
       const reds = [0xb0502f, 0xc9703c, 0x9c4430, 0xd89a5a, 0xa8442b];
