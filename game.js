@@ -1994,6 +1994,25 @@
     // ground beyond the walls, so a view from above isn't floating in a void
     box(solid, 0, -0.35, 0, 900, 0.3, 900, 0, tint(SCENERY_GROUND[id] || 0x6a7a5a, 0.08));
 
+    // ---- trim on the concrete outer walls: a cap strip and shallow ribs on the inner face (none of it collides) ----
+    if ((m.boundary || "concrete") === "concrete") {
+      const base = new THREE.Color((m.theme.surfaces && m.theme.surfaces.concrete) || 0x9d9c97);
+      const cap = base.clone().lerp(new THREE.Color(0xffffff), 0.18), rib = base.clone().multiplyScalar(0.84);
+      const L = 2 * H + 1.3, capW = 1.28;
+      box(solid, 0, wh, H, L, 0.45, capW, 0, cap); box(solid, 0, wh, -H, L, 0.45, capW, 0, cap);
+      box(solid, H, wh, 0, capW, 0.45, L, 0, cap); box(solid, -H, wh, 0, capW, 0.45, L, 0, cap);
+      const n = Math.round(2 * H / 8), sp = 2 * H / n, face = H - 0.5 - 0.06;
+      const marks = [...(m.ladders || []).map((l) => [l[0], l[1]]), ...(m.decor || []).filter((d) => d[0] === "door").map((d) => [d[1], d[2]])];
+      const busy = (a, b) => marks.some((p) => Math.abs(p[0] - a) < 1.3 && Math.abs(p[1] - b) < 1.3);
+      for (let i = 0; i < n; i++) {
+        const u = -H + sp * (i + 0.5);
+        if (!busy(u, H - 0.5)) box(solid, u, 0, face, 0.9, wh, 0.12, 0, rib);
+        if (!busy(u, -H + 0.5)) box(solid, u, 0, -face, 0.9, wh, 0.12, 0, rib);
+        if (!busy(H - 0.5, u)) box(solid, face, 0, u, 0.12, wh, 0.9, 0, rib);
+        if (!busy(-H + 0.5, u)) box(solid, -face, 0, u, 0.12, wh, 0.9, 0, rib);
+      }
+    }
+
     // ---- the scenery of each map ----
     if (id === "arena") {
       const tiers = [[7, 0]];
