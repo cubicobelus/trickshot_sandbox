@@ -4799,7 +4799,8 @@
     }
 
     grappleGroup.visible = grappleUp > 0;
-    grappleGroup.position.set(0.22 + bobX, -0.25 + bobY - (1 - grappleUp) * 0.5, -0.5);
+    grappleGroup.position.set(0.3 + bobX, -0.31 + bobY - (1 - grappleUp) * 0.5, -0.5);
+    grappleGroup.scale.setScalar(0.6);
     grappleGroup.rotation.set(0.04 + (1 - grappleUp) * 1.1, -0.08, 0.01);
 
     const holsterDrop = holster * 0.45;
