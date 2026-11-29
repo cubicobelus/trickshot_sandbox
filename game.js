@@ -3204,8 +3204,9 @@
   addPart(rifleGroup, bevelBox(0.018, 0.016, 0.02), gripMat, -0.022, -0.035, -0.88);
 
   const flashMat = new THREE.MeshBasicMaterial({
-    color: 0xffc66a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    color: 0xff8a2a, transparent: true, opacity: 0, depthWrite: false,
   });
+  const flashCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff6e0, transparent: true, opacity: 0, depthWrite: false });   // white-hot core
   const muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), flashMat);
   muzzleFlash.position.set(0, 0.005, -1.20);
   muzzleFlash.visible = false;
@@ -3215,6 +3216,7 @@
   addPart(muzzleFlash, bevelBox(0.34, 0.03, 0.03), flashMat, 0, 0, 0.13);
   addPart(muzzleFlash, bevelBox(0.26, 0.022, 0.022), flashMat, 0, 0, 0.06);
   const flashJets = [muzzleFlash.children[1], muzzleFlash.children[2]];
+  addPart(muzzleFlash, new THREE.SphereGeometry(0.05, 8, 8), flashCoreMat, 0, 0, -0.02).renderOrder = 2;
 
   // lights up the surroundings for a frame; lives on the camera so it never drops out
   // of the scene (an invisible parent would remove it and force a shader rebuild)
@@ -4826,7 +4828,7 @@
       flashK = Math.max(vm.flashTimer / FLASH_TIME, 0);
       flashK *= flashK;
       muzzleFlash.visible = true;
-      flashMat.opacity = flashK;
+      flashMat.opacity = flashK * 0.9; flashCoreMat.opacity = flashK;
       muzzleFlash.scale.setScalar((0.8 + Math.random() * 0.6) * (w.flashScale || 1));
       muzzleLight.intensity = 2.0 * flashK;
       if (vm.flashTimer <= 0) { muzzleFlash.visible = false; vm.flashTimer = 0; muzzleLight.intensity = 0; }
