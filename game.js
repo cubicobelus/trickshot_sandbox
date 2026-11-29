@@ -6856,6 +6856,7 @@
     const hk = player.hook;
     if (!hk) return;
     poseRope(ropeStart(_gStart), hk.pos, hk.dir);
+    if (hk.pos.distanceTo(_gStart) < 1.6) hookHead.visible = false;   // right at the camera it would fill the view
   }
 
   // maxTop lets callers ignore surfaces that are too far above the player's feet to step onto
