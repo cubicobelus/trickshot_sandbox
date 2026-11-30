@@ -346,7 +346,7 @@
     xhStyle: "cross", xhColor: "#eeeeee", xhSize: 9, xhThick: 2, xhGap: 0, xhAlpha: 1, xhOutline: false, hitStyle: "flash",
     // view
     hand: "right", arms: false, fov: 78, bob: 1, shake: 1, scopeSway: true, speedLines: true,
-    quality: "auto", showFps: false, trickFeed: true, attach: {}, skin: {}, padOn: true, padLook: 1, reduceMotion: false, highContrast: false, soundCues: false, hudScale: 1, colorblindTargets: false, bulletHoles: true, damageNumbers: true, fullscreen: true, map: "arena",   // graphics: auto / high / medium / low, and the frame counter
+    quality: "auto", showFps: false, trickFeed: true, attach: {}, skin: {}, padOn: true, padLook: 1, reduceMotion: false, highContrast: false, soundCues: false, hudScale: 1, colorblindTargets: false, bulletHoles: true, damageNumbers: true, fullscreen: true, map: "arena",   // graphics: auto / high / medium / medlow / low, and the frame counter
     // sound levels, on top of the master volume
     volGuns: 1, volMove: 1, volHits: 1, volKnife: 1, volGear: 1,
     loadout: "rifle",   // the one gun carried alongside the knife (with Random on, the gun it last rolled: always a real gun)
@@ -467,26 +467,37 @@
 
   // ---- graphics quality: how many pixels get drawn and how shadows are done ----
   // High is the full look. Medium draws 75% of the pixels' width and height with cheaper shadows,
-  // Low draws half with no shadows. Auto starts on High and steps down while frames stay slow.
+  // Medium-low 60% with plain shadows, Low half with no shadows. Auto starts on High, steps down while
+  // frames stay under ~55 fps and tries a step back up after a long smooth stretch.
   const GFX_LEVELS = {
     high: { scale: 1, shadows: THREE.PCFSoftShadowMap },
     medium: { scale: 0.75, shadows: THREE.PCFShadowMap },
+    medlow: { scale: 0.6, shadows: THREE.BasicShadowMap },
     low: { scale: 0.5, shadows: null },
   };
-  const GFX_ORDER = ["high", "medium", "low"];
+  const GFX_ORDER = ["high", "medium", "medlow", "low"];
+  // High never draws more than about 2560x1440 pixels: on a 4K laptop screen at 250% scaling that is
+  // about 30% fewer pixels than the full 2x sharpness and hard to tell apart; ordinary monitors are unaffected
+  const GFX_MAX_PIXELS = 2560 * 1440;
+  function gfxPixelRatio(level) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const area = Math.max(1, window.innerWidth * window.innerHeight);
+    const capped = Math.min(dpr, Math.max(Math.min(dpr, 1), Math.sqrt(GFX_MAX_PIXELS / area)));
+    return capped * GFX_LEVELS[level].scale;
+  }
   let gfxLevel = null;
   function refreshPixelRatio() {
-    const scale = gfxLevel ? GFX_LEVELS[gfxLevel].scale : 1;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * scale);
+    renderer.setPixelRatio(gfxLevel ? gfxPixelRatio(gfxLevel) : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     try { if (AP.renderer) AP.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); } catch (e) { /* not set up yet */ }
   }
   function applyGraphics(level) {
+    if (!GFX_LEVELS[level]) level = "high";
     if (level === gfxLevel) return;
     const L = GFX_LEVELS[level];
     const shadowsChanged = !gfxLevel || GFX_LEVELS[gfxLevel].shadows !== L.shadows;
     gfxLevel = level;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * L.scale);
+    renderer.setPixelRatio(gfxPixelRatio(level));
     renderer.setSize(window.innerWidth, window.innerHeight);
     if (shadowsChanged) {
       renderer.shadowMap.enabled = !!L.shadows;
@@ -497,17 +508,32 @@
       renderer.shadowMap.needsUpdate = true;
     }
   }
-  // Auto: every 2 s of play, look at the average frame time; drop a level if it's slower than ~45 fps
-  let gfxWindow = 0, gfxFrames = 0, gfxCooldown = 0;
+  // Auto: every 2 s of play, look at the average frame rate. Under ~55 fps: one level down. At ~58+ for
+  // 20 s straight: try one level up; if that level then runs slow, come back down and wait much longer
+  // before trying again (so it never keeps flipping between two levels).
+  const GFX_DOWN_FPS = 55, GFX_UP_FPS = 58, GFX_UP_AFTER = 20;
+  let gfxWindow = 0, gfxFrames = 0, gfxCooldown = 0, gfxSmooth = 0, gfxTrial = 0, gfxUpWait = 0;
   function updateAutoGraphics(realDt) {
     if (SETTINGS.quality !== "auto") return;
+    if (gfxCooldown > 0) { gfxCooldown -= realDt; gfxWindow = 0; gfxFrames = 0; return; }   // skip the hitch right after a switch
+    if (gfxTrial > 0) gfxTrial -= realDt;
+    if (gfxUpWait > 0) gfxUpWait -= realDt;
     gfxWindow += realDt; gfxFrames++;
-    if (gfxCooldown > 0) gfxCooldown -= realDt;
     if (gfxWindow < 2) return;
-    const avg = gfxWindow / gfxFrames;
+    const fps = gfxFrames / gfxWindow;
     gfxWindow = 0; gfxFrames = 0;
     const i = GFX_ORDER.indexOf(gfxLevel);
-    if (avg > 1 / 45 && i < GFX_ORDER.length - 1 && gfxCooldown <= 0) { applyGraphics(GFX_ORDER[i + 1]); gfxCooldown = 4; }
+    if (fps < GFX_DOWN_FPS) {
+      gfxSmooth = 0;
+      if (i < GFX_ORDER.length - 1) {
+        if (gfxTrial > 0) gfxUpWait = 180;   // the step up didn't hold: stay lower for a few minutes
+        gfxTrial = 0;
+        applyGraphics(GFX_ORDER[i + 1]); gfxCooldown = 2;
+      }
+    } else if (fps >= GFX_UP_FPS && i > 0 && gfxUpWait <= 0) {
+      gfxSmooth += 2;
+      if (gfxSmooth >= GFX_UP_AFTER) { gfxSmooth = 0; applyGraphics(GFX_ORDER[i - 1]); gfxCooldown = 2; gfxTrial = 12; }
+    } else gfxSmooth = 0;
   }
   // the optional frame counter: frames per second, frame time, and the level in use
   const fpsEl = document.getElementById("fps");
@@ -518,7 +544,7 @@
     if (fpsTime < 0.5) return;
     lastFps = Math.round(fpsFrames / fpsTime);
     if (SETTINGS.showFps) fpsEl.textContent = lastFps + " fps · " + (fpsTime / fpsFrames * 1000).toFixed(1) + " ms · " +
-      gfxLevel + (SETTINGS.quality === "auto" ? " (auto)" : "");
+      (gfxLevel === "medlow" ? "medium-low" : gfxLevel) + (SETTINGS.quality === "auto" ? " (auto)" : "");
     fpsTime = 0; fpsFrames = 0;
   }
 
