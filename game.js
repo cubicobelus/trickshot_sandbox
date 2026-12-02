@@ -6279,8 +6279,21 @@
     replayEl.hidden = name !== "replay";
     if (name === "menu" || name === "results") { refreshModeUI(); refreshReplayButtons(); }
   }
+  // Right after Esc, Chrome and Edge refuse to grab the mouse again for about a second, so a quick click to
+  // play does nothing. Say so. (The first refusal can be raw input not being offered; the plain retry follows.)
+  const lockHintEl = document.getElementById("lock-hint");
+  let lockHintTimer = 0;
+  document.addEventListener("pointerlockerror", () => {
+    setTimeout(() => {
+      if (document.pointerLockElement) return;
+      lockHintEl.hidden = false;
+      clearTimeout(lockHintTimer);
+      lockHintTimer = setTimeout(() => (lockHintEl.hidden = true), 3000);
+    }, 250);
+  });
   document.addEventListener("pointerlockchange", () => {
     pointerLocked = document.pointerLockElement === domEl;
+    if (pointerLocked) lockHintEl.hidden = true;
     if (pointerLocked) { hasPlayed = true; setSettingsPopup(false); showMapTip(); }
     if (!pointerLocked && tut.active && document.hasFocus() && !replay.active) endTutorial(false);   // Esc ends the tutorial (switching windows only pauses it)
     if (!pointerLocked) { mouseHeld = false; attackPressed = false; vm.wantADS = false; saveStats(); refreshTutorialUI(); }

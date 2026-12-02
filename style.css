@@ -553,6 +553,9 @@
   #resume div, #tut-start div { background: rgba(15,15,20,0.88); border: 1px solid var(--gold); color: var(--gold); font: bold 18px var(--font-ui);
     padding: 14px 26px; border-radius: 10px; text-align: center; }
   #resume small, #tut-start small { display: block; color: var(--text-3); font-weight: normal; font-size: 12px; margin-top: 2px; }
+  #lock-hint { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 70; pointer-events: none;
+    background: rgba(15,15,20,0.92); border: 1px solid var(--gold); color: var(--gold); font: bold 14px var(--font-ui); padding: 8px 16px; border-radius: 8px; }
+  #lock-hint[hidden] { display: none; }
   #watch-row { margin-top: 8px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   #hud.replaying > *:not(#scope) { display: none !important; }
   #replay { position: fixed; inset: 0; z-index: 65; pointer-events: none; color: var(--white); }
