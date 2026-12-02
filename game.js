@@ -12169,7 +12169,12 @@
     const done = () => { mpEls.copyBtn.textContent = "Copied"; setTimeout(() => (mpEls.copyBtn.textContent = "Copy"), 1200); };
     if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, () => {});
   });
-  window.addEventListener("beforeunload", () => { if (net.active) mpTeardown(); });
+  // Mid-match, ask before leaving: Firefox and Safari can't lock keys, so Ctrl+W (slide + forward) closes the tab.
+  window.addEventListener("beforeunload", (e) => {
+    if (window.__noLeaveGuard) return;
+    if (pointerLocked || net.active || runInProgress()) { e.preventDefault(); e.returnValue = ""; }
+  });
+  window.addEventListener("pagehide", () => { if (net.active) mpTeardown(); });
 
   // an invite link (?room=CODE) drops straight into the join box
   (function readInvite() {
