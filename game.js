@@ -389,8 +389,17 @@
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    refreshPixelRatio();
   });
+  // Moving the window to a monitor with a different scale changes devicePixelRatio, often without a resize:
+  // watch for it so the picture stays sharp (and doesn't draw 4x the pixels on a lower-res screen).
+  (function watchPixelRatio() {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+    const onChange = () => { refreshPixelRatio(); watchPixelRatio(); };
+    if (mq.addEventListener) mq.addEventListener("change", onChange, { once: true });
+    else if (mq.addListener) mq.addListener(function f() { mq.removeListener(f); onChange(); });
+  })();
 
   // ---- graphics quality: how many pixels get drawn and how shadows are done ----
   // High is the full look. Medium draws 75% of the pixels' width and height with cheaper shadows,
@@ -402,6 +411,12 @@
   };
   const GFX_ORDER = ["high", "medium", "low"];
   let gfxLevel = null;
+  function refreshPixelRatio() {
+    const scale = gfxLevel ? GFX_LEVELS[gfxLevel].scale : 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * scale);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    try { if (AP.renderer) AP.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); } catch (e) { /* not set up yet */ }
+  }
   function applyGraphics(level) {
     if (level === gfxLevel) return;
     const L = GFX_LEVELS[level];
