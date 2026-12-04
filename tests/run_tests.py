@@ -2585,6 +2585,14 @@ QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
 
+def registry_problems():
+    """Every test_* function must be in TESTS, and every name in QUICK and FLAKY must be a real test."""
+    defined = {n[len("test_"):] for n, f in globals().items() if n.startswith("test_") and callable(f)}
+    problems = [f"test_{n} is not in TESTS (it would never run)" for n in sorted(defined - set(NAMES))]
+    problems += [f"{n} in {lst} is not a test" for lst, names in (("QUICK", QUICK), ("FLAKY", FLAKY)) for n in names if n not in NAMES]
+    return problems
+
+
 def run_one(name, browser, base):
     """Run one test and return how many of its checks failed."""
     before = len(results)
@@ -2605,6 +2613,9 @@ def main():
     parser.add_argument("--small", action="store_true", help="draw the test pages at 800x450 (much faster; same as TSB_VIEW=800x450)")
     parser.add_argument("--list", action="store_true", help="list the tests and exit")
     args = parser.parse_args()
+    problems = registry_problems()
+    if problems:
+        sys.exit("test lists out of step:\n  " + "\n  ".join(problems))
     if args.list:
         for name, t in NAMES.items():
             print(f"{name:20}" + (" [quick] " if name in QUICK else "         ") + ((t.__doc__ or "").strip().splitlines() or [""])[0])

@@ -158,6 +158,10 @@ python tests/run_tests.py --only bots,maps # just these (see --list)
 
 `--small` (also set by `--quick`) draws the test pages smaller, which is much faster; `TSB_VIEW=800x450` does the same.
 
+To add a test, write a `test_<name>(browser, base)` function in `tests/run_tests.py` and add it to `TESTS`. To include it
+in the fast set (which CI runs on every push), also add its name to `QUICK`. The runner stops at once if a `test_` function is missing
+from `TESTS` or if `QUICK` names a test that does not exist.
+
 **Reports:** if the game hits an error it shows a small red bar, and **Settings > Gameplay > Copy debug info** copies the game
 version, browser, graphics level, map and mode and the last errors (nothing personal). Bump `GAME_VERSION` at the top of
 `game.js` when you push a change, so a report says which build it came from.
