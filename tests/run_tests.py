@@ -577,12 +577,16 @@ def test_access_and_backup(browser, base):
     click_tab(page, "access")
     again = page.evaluate("[document.getElementById('reduce-motion').checked, document.getElementById('high-contrast').checked, document.getElementById('hud-scale').value]")
     check("accessibility settings apply and survive a reload", hc and scale == "1.3" and again == [True, True, "1.3"], f"{hc} {scale} {again}")
+    check("the page writes the save format number", page.evaluate("localStorage.getItem('tsb-schema')") == "1")
     # backup
+    page.evaluate("localStorage.setItem('tsb-ggpool', JSON.stringify(['smg', 'ar', 'ak'])); localStorage.setItem('tsb-mp-setup', '{\"host\":{\"mode\":\"dm\"}}')")
     click_tab(page, "other")
     with page.expect_download() as dl:
         page.click("#data-export")
     doc = json.load(open(dl.value.path(), encoding="utf-8"))
     check("Export my data saves a backup file", doc.get("app") == "trickshot-sandbox" and "tsb-settings" in doc.get("data", {}), ", ".join(doc.get("data", {}).keys()))
+    keys = doc.get("data", {})
+    check("the backup covers the gun game pool, the multiplayer setup and the save format", all(k in keys for k in ("tsb-ggpool", "tsb-mp-setup", "tsb-schema")), ", ".join(keys.keys()))
     page.set_input_files("#data-import-file", {"name": "bad.json", "mimeType": "application/json", "buffer": b"not json at all"})
     page.wait_for_timeout(200)
     bad_note = page.inner_text("#data-import-note")
@@ -600,6 +604,21 @@ def test_access_and_backup(browser, base):
     name = page.evaluate("localStorage.getItem('tsb-name')")
     kept_old = page.evaluate("localStorage.getItem('tsb-settings')")
     check("a good backup replaces the saved data", shown and name == "Tester" and kept_old is None or (shown and name == "Tester"), f"{shown} {name}")
+    # an old save (no number) is upgraded in place; a newer one is left alone
+    stats = json.dumps({"since": "2026-01-01", "kinds": {}, "guns": {}, "tricks": {}})
+    page.evaluate("(st) => { localStorage.removeItem('tsb-schema'); localStorage.setItem('tsb-stats', st); }", stats)
+    page.reload()
+    page.wait_for_timeout(300)
+    check("an old save gets the format number and keeps its data", page.evaluate("[localStorage.getItem('tsb-schema'), localStorage.getItem('tsb-stats')]") == ["1", stats])
+    page.evaluate("localStorage.setItem('tsb-schema', '99')")
+    page.reload()
+    page.wait_for_timeout(300)
+    check("a save from a newer build is left alone", page.evaluate("localStorage.getItem('tsb-schema')") == "99" and not errors, "; ".join(errors[:2]))
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game.js"), encoding="utf-8").read().splitlines()
+    lo = next(i for i, l in enumerate(src) if "// ---- SAVE KEYS" in l)
+    hi = next(i for i, l in enumerate(src) if "// ---- end SAVE KEYS" in l)
+    stray = [i + 1 for i, l in enumerate(src) if '"tsb-' in l and not lo <= i <= hi]
+    check("every saved-data key is in the SAVE list", not stray, f"lines {stray[:5]}")
     check("accessibility and backup run without errors", not errors, "; ".join(errors[:2]))
     page.close()
 

@@ -17,12 +17,58 @@
     C.getStyle = function () { return getStyle.call(this.clone().convertLinearToSRGB()); };
   })();
 
+  // ---- SAVE KEYS: every key the game saves in the browser, in one place. Add a new key here, and in SAVE_BACKUP if it belongs in a backup. ----
+  const SAVE_PREFIX = "tsb-";   // every key starts with this (Erase and Import clear by it)
+  const SAVE = {
+    settings: "tsb-settings",   // settings (a JSON object)
+    bestShot: "tsb-best-shot",   // best trickshot card (JSON)
+    bestReplay: "tsb-best-replay",   // best trickshot replay (JSON)
+    mapRecords: "tsb-map-records",   // best shot and streak per map (JSON)
+    ggPool: "tsb-ggpool",   // gun game ladder pool (JSON list of gun ids)
+    mpSetup: "tsb-mp-setup",   // last practice and host setup choices (JSON)
+    stats: "tsb-stats",   // lifetime stats (JSON)
+    unlocksSeen: "tsb-unlocks-seen",   // unlocks the player has been shown (JSON)
+    achievements: "tsb-achievements",   // achievements earned (JSON)
+    challenges: "tsb-challenges",   // trick challenges completed (JSON)
+    scoreAttack: "tsb-score-attack",   // score attack runs (JSON)
+    tutorial: "tsb-tutorial",   // tutorial progress: started, done or all; the first visit reads it
+    training: "tsb-training",   // training chapter ids finished (JSON list)
+    tips: "tsb-tips",   // hints already shown (JSON)
+    name: "tsb-name",   // multiplayer name (up to 14 characters)
+    settingsSeen: "tsb-settings-seen",   // "1" once the player has opened Settings
+    probe: "tsb-probe",   // scratch key used to test that storage works; never kept
+    schema: "tsb-schema",   // save format number (see SAVE_SCHEMA)
+    wipeFlag: "tsb-wipe",   // sessionStorage flag: Erase all data asked for a wipe on reload
+    importFlag: "tsb-import",   // sessionStorage flag: holds a checked backup to write on reload
+  };
+  // What goes in a backup, keyed by the real key, with how a value is checked: "json" (parses to an object or list), or an exact form.
+  const SAVE_BACKUP = {
+    [SAVE.tips]: "json",
+    [SAVE.settings]: "json",
+    [SAVE.bestShot]: "json",
+    [SAVE.bestReplay]: "json",
+    [SAVE.stats]: "json",
+    [SAVE.achievements]: "json",
+    [SAVE.challenges]: "json",
+    [SAVE.scoreAttack]: "json",
+    [SAVE.mapRecords]: "json",
+    [SAVE.training]: "json",
+    [SAVE.unlocksSeen]: "json",
+    [SAVE.ggPool]: "json",
+    [SAVE.mpSetup]: "json",
+    [SAVE.tutorial]: "tutorial",   // started, done or all
+    [SAVE.settingsSeen]: "flag",   // "1"
+    [SAVE.name]: "name",   // up to 14 letters, digits, spaces, - or _
+    [SAVE.schema]: "schema",   // 1 to 3 digits
+  };
+  // ---- end SAVE KEYS ----
+
   // "Erase all data" sets this flag and reloads; the wipe happens here, before anything reads storage, so nothing
   // that saves as the page unloads can bring the old data back.
   try {
-    if (sessionStorage.getItem("tsb-wipe")) {
-      sessionStorage.removeItem("tsb-wipe");
-      for (const k of Object.keys(localStorage)) if (k.startsWith("tsb-")) localStorage.removeItem(k);
+    if (sessionStorage.getItem(SAVE.wipeFlag)) {
+      sessionStorage.removeItem(SAVE.wipeFlag);
+      for (const k of Object.keys(localStorage)) if (k.startsWith(SAVE_PREFIX)) localStorage.removeItem(k);
     }
   } catch (e) { /* storage blocked: nothing to wipe */ }
 
@@ -55,19 +101,36 @@
 
   // "Import from a file" does the same: it leaves the checked data in sessionStorage and reloads, and it is written here.
   try {
-    const pending = sessionStorage.getItem("tsb-import");
+    const pending = sessionStorage.getItem(SAVE.importFlag);
     if (pending) {
-      sessionStorage.removeItem("tsb-import");
+      sessionStorage.removeItem(SAVE.importFlag);
       const data = JSON.parse(pending);
-      for (const k of Object.keys(localStorage)) if (k.startsWith("tsb-")) localStorage.removeItem(k);
+      for (const k of Object.keys(localStorage)) if (k.startsWith(SAVE_PREFIX)) localStorage.removeItem(k);
       for (const k of Object.keys(data)) localStorage.setItem(k, data[k]);
     }
   } catch (e) { /* storage blocked: nothing to import */ }
 
+  // Save format number. Entry n of SAVE_MIGRATIONS upgrades saves from format n to n+1. When a saved field changes shape, bump
+  // SAVE_SCHEMA and add one migration at the end; never edit an old migration.
+  const SAVE_SCHEMA = 1;
+  const SAVE_MIGRATIONS = [
+    () => { /* saves from before the number existed are already in format 1 */ },
+  ];
+  try {
+    let n = parseInt(localStorage.getItem(SAVE.schema), 10);
+    if (!(n >= 0)) n = Object.keys(localStorage).some((k) => k.startsWith(SAVE_PREFIX) && k !== SAVE.schema) ? 0 : SAVE_SCHEMA;
+    if (n <= SAVE_SCHEMA) {   // (a larger number is from a newer build: leave it alone)
+      for (; n < SAVE_SCHEMA; n++) {
+        try { SAVE_MIGRATIONS[n](); } catch (e) { noteProblem("Couldn't upgrade saved data: " + ((e && e.message) || e), "save"); break; }
+      }
+      localStorage.setItem(SAVE.schema, String(n));
+    }
+  } catch (e) { /* storage blocked */ }
+
   // A first-time visitor (nothing saved yet) is walked through the tutorial on their first click to play.
   // Read before anything below saves a setting or a stat. (The tests turn this off with window.__noForceTutorial.)
   const FIRST_VISIT = !window.__noForceTutorial && (() => {
-    try { return !localStorage.getItem("tsb-tutorial") && !localStorage.getItem("tsb-stats") && !localStorage.getItem("tsb-settings"); } catch (e) { return false; }
+    try { return !localStorage.getItem(SAVE.tutorial) && !localStorage.getItem(SAVE.stats) && !localStorage.getItem(SAVE.settings); } catch (e) { return false; }
   })();
   let tutOffered = false, hasPlayed = false;
 
@@ -6034,7 +6097,7 @@
   }
 
   // settings survive a reload; storage can be blocked (private windows), so it's optional
-  const SETTINGS_KEY = "tsb-settings";
+  const SETTINGS_KEY = SAVE.settings;
   function saveSettings() {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign({ linkY: sensLink.checked, binds: BINDS }, SETTINGS)));
@@ -7416,7 +7479,7 @@
     feedTimer = setTimeout(() => feedEl.classList.remove("show"), 1500);
   }
   // the best single shot so far, kept across sessions
-  const BEST_KEY = "tsb-best-shot";
+  const BEST_KEY = SAVE.bestShot;
   const bestEl = document.getElementById("best");
   let bestShot = { points: 0, mult: 1, tags: [], pens: [] };
   try {
@@ -7431,7 +7494,7 @@
   }
   // personal records for each map: the best trickshot and the longest streak you have had there. Only on your own and in practice
   // (a shared room has other people's hits in it). A map that no longer exists is dropped when it loads.
-  const MAP_REC_KEY = "tsb-map-records";
+  const MAP_REC_KEY = SAVE.mapRecords;
   let mapRecs = {};
   try {
     const raw = JSON.parse(localStorage.getItem(MAP_REC_KEY));
@@ -7870,25 +7933,23 @@
   const settingsPopupEl = document.getElementById("settings-popup");
   const settingsOpenBtn = document.getElementById("settings-open");
   let settingsSeen = false;
-  try { settingsSeen = !!localStorage.getItem("tsb-settings-seen"); } catch (e) { /* ignore */ }
+  try { settingsSeen = !!localStorage.getItem(SAVE.settingsSeen); } catch (e) { /* ignore */ }
   settingsOpenBtn.classList.toggle("glow", !settingsSeen);   // until it has been opened once, so nobody hunts for it
   function setSettingsPopup(open) {
     settingsPopupEl.hidden = !open;
     if (!open) stopListening();
-    else if (!settingsSeen) { settingsSeen = true; settingsOpenBtn.classList.remove("glow"); try { localStorage.setItem("tsb-settings-seen", "1"); } catch (e) { /* ignore */ } }
+    else if (!settingsSeen) { settingsSeen = true; settingsOpenBtn.classList.remove("glow"); try { localStorage.setItem(SAVE.settingsSeen, "1"); } catch (e) { /* ignore */ } }
   }
   document.getElementById("settings-open").addEventListener("click", (e) => { e.stopPropagation(); setSettingsPopup(true); });
   document.getElementById("mp-settings-open").addEventListener("click", (e) => { e.stopPropagation(); setSettingsPopup(true); });   // (settings from inside a room too)
   document.getElementById("settings-close").addEventListener("click", () => setSettingsPopup(false));
   // Back up and restore: everything the game keeps in this browser as one file. An imported file is checked key by key and
   // value by value before it replaces anything (and the game's own loaders check again when it starts).
-  const DATA_JSON_KEYS = ["tsb-tips", "tsb-settings", "tsb-best-shot", "tsb-best-replay", "tsb-stats", "tsb-achievements", "tsb-challenges", "tsb-score-attack", "tsb-map-records", "tsb-training", "tsb-unlocks-seen"];
-  const DATA_KEYS = DATA_JSON_KEYS.concat(["tsb-tutorial", "tsb-name", "tsb-settings-seen"]);
   const importNoteEl = document.getElementById("data-import-note"), importApplyEl = document.getElementById("data-import-apply");
   let importClean = null;
   function exportData() {
     const data = {};
-    try { for (const k of DATA_KEYS) { const v = localStorage.getItem(k); if (typeof v === "string") data[k] = v; } } catch (e) { /* storage blocked */ }
+    try { for (const k of Object.keys(SAVE_BACKUP)) { const v = localStorage.getItem(k); if (typeof v === "string") data[k] = v; } } catch (e) { /* storage blocked */ }
     const blob = new Blob([JSON.stringify({ app: "trickshot-sandbox", v: 1, exported: new Date().toISOString().slice(0, 10), data })], { type: "application/json" });
     const url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = "trickshot-backup-" + new Date().toISOString().slice(0, 10) + ".json";
@@ -7901,14 +7962,15 @@
     try { obj = JSON.parse(text); } catch (e) { return "That isn't a backup file (it isn't valid JSON)."; }
     if (!obj || typeof obj !== "object" || obj.app !== "trickshot-sandbox" || obj.v !== 1 || !obj.data || typeof obj.data !== "object") return "That isn't a Trickshot Sandbox backup.";
     const clean = {};
-    for (const k of DATA_KEYS) {
-      const v = obj.data[k];
+    for (const k of Object.keys(SAVE_BACKUP)) {
+      const v = obj.data[k], kind = SAVE_BACKUP[k], bad = "The file has a value for " + k + " that doesn't look right.";
       if (v === undefined) continue;
-      if (typeof v !== "string" || v.length > 4800000) return "The file has a value for " + k + " that doesn't look right.";
-      if (DATA_JSON_KEYS.includes(k)) { try { const j = JSON.parse(v); if (!j || typeof j !== "object") throw new Error("x"); } catch (e) { return "The file has a value for " + k + " that doesn't look right."; } }
-      else if (k === "tsb-tutorial" && v !== "started" && v !== "done" && v !== "all") return "The file has a value for " + k + " that doesn't look right.";
-      else if (k === "tsb-settings-seen" && v !== "1") return "The file has a value for " + k + " that doesn't look right.";
-      else if (k === "tsb-name" && !/^[\w \-]{0,14}$/.test(v)) return "The file has a value for " + k + " that doesn't look right.";
+      if (typeof v !== "string" || v.length > 4800000) return bad;
+      if (kind === "json") { try { const j = JSON.parse(v); if (!j || typeof j !== "object") throw new Error("x"); } catch (e) { return bad; } }
+      else if (kind === "tutorial" && v !== "started" && v !== "done" && v !== "all") return bad;
+      else if (kind === "flag" && v !== "1") return bad;
+      else if (kind === "name" && !/^[\w \-]{0,14}$/.test(v)) return bad;
+      else if (kind === "schema" && !/^\d{1,3}$/.test(v)) return bad;
       clean[k] = v;
     }
     return Object.keys(clean).length ? clean : "The file has none of the game's saved data in it.";
@@ -7918,7 +7980,7 @@
   if (aboutLine) aboutLine.textContent = "Trickshot Sandbox v" + GAME_VERSION + " \u00b7 three.js r" + THREE.REVISION;
   function debugInfo() {
     let storage = "yes";
-    try { localStorage.setItem("tsb-probe", "1"); localStorage.removeItem("tsb-probe"); } catch (e) { storage = "blocked"; }
+    try { localStorage.setItem(SAVE.probe, "1"); localStorage.removeItem(SAVE.probe); } catch (e) { storage = "blocked"; }
     const lines = [
       "Trickshot Sandbox v" + GAME_VERSION + " (three.js r" + THREE.REVISION + ")",
       "Page: " + location.origin + location.pathname,
@@ -7962,8 +8024,8 @@
   });
   importApplyEl.addEventListener("click", () => {
     if (!importClean) return;
-    try { sessionStorage.setItem("tsb-import", JSON.stringify(importClean)); }
-    catch (e) { try { for (const k of Object.keys(localStorage)) if (k.startsWith("tsb-")) localStorage.removeItem(k); for (const k of Object.keys(importClean)) localStorage.setItem(k, importClean[k]); } catch (e2) { /* ignore */ } }
+    try { sessionStorage.setItem(SAVE.importFlag, JSON.stringify(importClean)); }
+    catch (e) { try { for (const k of Object.keys(localStorage)) if (k.startsWith(SAVE_PREFIX)) localStorage.removeItem(k); for (const k of Object.keys(importClean)) localStorage.setItem(k, importClean[k]); } catch (e2) { /* ignore */ } }
     location.reload();
   });
 
@@ -7978,8 +8040,8 @@
       return;
     }
     disarmErase();
-    try { sessionStorage.setItem("tsb-wipe", "1"); }
-    catch (e) { try { for (const k of Object.keys(localStorage)) if (k.startsWith("tsb-")) localStorage.removeItem(k); } catch (e2) { /* ignore */ } }
+    try { sessionStorage.setItem(SAVE.wipeFlag, "1"); }
+    catch (e) { try { for (const k of Object.keys(localStorage)) if (k.startsWith(SAVE_PREFIX)) localStorage.removeItem(k); } catch (e2) { /* ignore */ } }
     location.reload();
   });
   settingsPopupEl.addEventListener("click", (e) => { if (e.target !== eraseBtn) disarmErase(); });
@@ -9284,7 +9346,7 @@
   const GG_DEFAULT = ["smg", "ar", "ak", "burst", "lmg", "shotgun", "dmr", "crossbow", "pistol", "rifle"];   // (the ladder before the first one is rolled)
   const GG_RUNGS = 10;
   const GG_TIER = { smg: 1, mpistol: 1, dual: 1, ar: 2, ak: 2, burst: 2, lmg: 3, minigun: 3, combat: 3, shotgun: 3, sawed: 3, revolver: 4, pistol: 4, bow: 5, crossbow: 5, dmr: 5, launcher: 5, rpg: 5, railgun: 6, rifle: 6 };
-  const GG_POOL_KEY = "tsb-ggpool";
+  const GG_POOL_KEY = SAVE.ggPool;
   const ggDefaultPool = () => GUNS.filter((id) => id !== "launcher" && id !== "rpg");
   let ggPool = ggDefaultPool();   // the guns a game may pick from (the host's choice, remembered)
   (function loadGgPool() {
@@ -9450,10 +9512,10 @@
     net.pendingLimit = Math.max(0, Math.min(parseInt(limit, 10) || 0, 999));
   }
 
-  try { mpEls.name.value = localStorage.getItem("tsb-name") || ""; } catch (e) { /* storage can be blocked */ }
+  try { mpEls.name.value = localStorage.getItem(SAVE.name) || ""; } catch (e) { /* storage can be blocked */ }
   function myName() {
     const n = mpEls.name.value.replace(/[^\w \-]/g, "").trim().slice(0, 14) || "Player" + Math.floor(Math.random() * 900 + 100);
-    try { localStorage.setItem("tsb-name", mpEls.name.value.trim()); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SAVE.name, mpEls.name.value.trim()); } catch (e) { /* ignore */ }
     return n;
   }
 
@@ -11787,7 +11849,7 @@
   // PLAY SETUP: the window for starting a practice match or a room (and for changing the next round of a room).
   // The modes are a list: a new mode only needs an entry here (and its rules in the host code), not a new menu.
   // ======================================================================
-  const SETUP_KEY = "tsb-mp-setup";
+  const SETUP_KEY = SAVE.mpSetup;
   const MODES = [
     { id: "race", name: "Score Race", short: "Everyone shoots the same targets", practice: false },
     { id: "dm", name: "Deathmatch", short: "Free for all, first to the kill limit" },
@@ -12524,7 +12586,7 @@
   // STATS: lifetime numbers, kept in this browser. Counted as things happen, saved every few seconds and
   // whenever the menu opens; the Stats popup in the menu shows them.
   // ======================================================================
-  const STATS_KEY = "tsb-stats";
+  const STATS_KEY = SAVE.stats;
   const STAT_NUMBERS = ["time", "points", "hits", "shots", "shotsHit", "knifeSwingHits", "knifeThrows", "knifeThrowHits",
     "longestShot", "bestMult", "longestStreak", "bestCombo", "topSpeed", "distance", "jumps", "wallBounces",
     "perfectBounces", "slides", "padLaunches", "runs", "bhops", "grapples", "portals", "hillTime"];
@@ -12558,7 +12620,7 @@
   function stat(key, n) { stats[key] += n === undefined ? 1 : n; statsDirty = true; }
   function statMax(key, v) { if (v > stats[key]) { stats[key] = v; statsDirty = true; } }
   // attachments already announced: "gun:optId" strings, kept so each unlock is announced once however the hits came in
-  const UNLOCKS_SEEN_KEY = "tsb-unlocks-seen";
+  const UNLOCKS_SEEN_KEY = SAVE.unlocksSeen;
   let unlocksSeen = null;
   const attachRows = (gun) => Object.values(ATTACHMENTS[gun] || {}).flat();
   function loadUnlocksSeen() {
@@ -12714,7 +12776,7 @@
   // ACHIEVEMENTS: goals that teach the tricks. Checked on every scoring hit, on wall bounces and at the end
   // of a Score Attack run; unlocks pop up as a toast and are kept in this browser.
   // ======================================================================
-  const ACH_KEY = "tsb-achievements";
+  const ACH_KEY = SAVE.achievements;
   // hit(h): h = { res, tags (names without values), kind, isKnife, thrown, dist, mult }
   const has = (h, name) => h.tags.includes(name);
   const ACHIEVEMENTS = [
@@ -12853,7 +12915,7 @@
   // TRICK CHALLENGES: one shot (or one run) that puts certain tricks together. Four tiers, from Bronze to
   // Legendary; the Legendary ones are meant to take a long time. Checked on every scoring hit, kept in this browser.
   // ======================================================================
-  const CHAL_KEY = "tsb-challenges";
+  const CHAL_KEY = SAVE.challenges;
   const CHAL_TIERS = { bronze: "Bronze", silver: "Silver", gold: "Gold", legend: "Legendary" };
   // c = { has(name), spin (degrees), chain, combo, hang (s), tricks (how many different tricks), dist, mult, kind, isKnife, thrown }
   const CHALLENGES = [
@@ -12968,7 +13030,7 @@
   // your top-5 list for that length, kept in this browser.
   // ======================================================================
   const RUN_LENGTHS = { sa60: 60 };
-  const RUN_KEY = "tsb-score-attack";
+  const RUN_KEY = SAVE.scoreAttack;
   const run = { state: "off", mode: null, left: 0, count: 0, shots: 0, shotsHit: 0, hits: 0, best: null };
   const runTimerEl = document.getElementById("mp-timer"), runTimerVal = document.getElementById("mp-timer-val");
   const runTimerMode = document.getElementById("mp-timer-mode"), runCountEl = document.getElementById("run-count");
@@ -13575,8 +13637,8 @@
   // Most are read from the stats counters (so they notice the real thing, however it happened); a few from a trick
   // tag on the last hit, or from tutEvent(), a tiny hook the throw, blast and launch-strip code calls.
   // ======================================================================
-  const TUT_KEY = "tsb-tutorial";   // "started", "done" (the basics are finished) or "all" (the basics and Movement): the first visit reads it
-  const TRAIN_KEY = "tsb-training";   // a JSON list of the chapter ids finished
+  const TUT_KEY = SAVE.tutorial;   // "started", "done" (the basics are finished) or "all" (the basics and Movement): the first visit reads it
+  const TRAIN_KEY = SAVE.training;   // a JSON list of the chapter ids finished
   const tut = { active: false, set: "basics", step: 0, base: null, look: 0, doneTimer: 0, lastHit: null, sawMap: false, sawBoard: false, peak: 0, ev: {} };
   const tutDelta = (k) => stats[k] - tut.base[k];
   const keyOf = (a) => bindLabel(a);
@@ -13819,7 +13881,7 @@
   // and your best trickshot (also saved in this browser). Playback shows it from your eyes, slowing
   // down around the hit, with an optional bullet cam that rides the shot to the target.
   // ======================================================================
-  const REPLAY_KEY = "tsb-best-replay";
+  const REPLAY_KEY = SAVE.bestReplay;
   const REC_SECONDS = 7, CLIP_BEFORE = 5, CLIP_AFTER = 1.2;
   const rec = { t: 0, frames: [], events: [], pending: [], snapTimer: 0 };
   let lastClip = null, bestClip = null, lastScopeAlpha = 0, lastShotOrigin = new THREE.Vector3(), lastAward = { best: false, runBest: false };
@@ -14410,10 +14472,10 @@
   function showMapTip() {
     if (tut.active || replay.active || !currentMap || !MAP_TIPS[currentMap.id]) return;
     let seen = {};
-    try { seen = JSON.parse(localStorage.getItem("tsb-tips") || "{}") || {}; } catch (e) { /* ignore */ }
+    try { seen = JSON.parse(localStorage.getItem(SAVE.tips) || "{}") || {}; } catch (e) { /* ignore */ }
     if (seen[currentMap.id]) return;
     seen[currentMap.id] = 1;
-    try { localStorage.setItem("tsb-tips", JSON.stringify(seen)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SAVE.tips, JSON.stringify(seen)); } catch (e) { /* ignore */ }
     const el = document.getElementById("map-tip");
     el.textContent = MAP_TIPS[currentMap.id];
     el.hidden = false;
