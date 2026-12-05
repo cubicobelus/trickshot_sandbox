@@ -3804,8 +3804,8 @@
   addPart(sawedGroup, bevelBox(0.012, 0.008, 0.3), metalMid, 0, 0.0395, -0.19);                               // the rib between them
   addPart(sawedGroup, bevelBox(0.066, 0.058, 0.1), metalDark, 0, 0.012, 0.01);                                // breech block
   addPart(sawedGroup, new THREE.CylinderGeometry(0.008, 0.008, 0.07, 8), metalMid, 0, 0.012, -0.035, 0, 0, HALF_PI);       // hinge pin
-  addPart(sawedGroup, bevelBox(0.05, 0.036, 0.13), woodStock, 0, -0.016, -0.12);                              // fore-end
-  addPart(sawedGroup, bevelBox(0.04, 0.12, 0.05), woodStock, 0, -0.065, 0.075, 0.45, 0, 0);                     // grip
+  addPart(sawedGroup, bevelBox(0.05, 0.036, 0.13), woodStock, 0, -0.004, -0.12);                              // fore-end (tucked up under the barrels)
+  addPart(sawedGroup, bevelBox(0.04, 0.12, 0.05), woodStock, 0, -0.065, 0.075, -0.45, 0, 0);                    // grip (raked back, its top under the breech)
   for (const sx of [-1, 1]) addPart(sawedGroup, bevelBox(0.012, 0.022, 0.012), metalDark, sx * 0.016, 0.046, 0.06, -0.5, 0, 0);   // the two hammers
   addPart(sawedGroup, bevelBox(0.02, 0.008, 0.06), metalMid, 0, -0.044, 0.035);                               // trigger guard
   addPart(sawedGroup, bevelBox(0.006, 0.026, 0.006), metalDark, 0, -0.054, 0.04, 0.25, 0, 0);                 // trigger
