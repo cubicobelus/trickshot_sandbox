@@ -6823,7 +6823,6 @@
   // ---- grappling hook: hold the key. The gun is put away and the grapple comes out; its hook flies to the
   // surface you're aiming at, sticks in, and reels you in. Let go and the gun comes back ----
   const grappleRay = new THREE.Ray();
-  let grappleFloors = null;   // the floor and platform tops, built on first use
   const _gHit = new THREE.Vector3(), _gBest = new THREE.Vector3(), _gDir = new THREE.Vector3(), _gStart = new THREE.Vector3(), _gUp = new THREE.Vector3(0, 1, 0), _gTail = new THREE.Vector3();
   const ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffd24a }));
   // the X-spear: a shaft with a pointed head and four fins in an X at the tail. The tip (+y) is what sticks in
@@ -6873,8 +6872,7 @@
     camera.getWorldPosition(grappleRay.origin);
     camera.getWorldDirection(grappleRay.direction);
     let best = CFG.grappleRange, found = false;
-    if (!grappleFloors) grappleFloors = groundMeshes.map((m) => new THREE.Box3().setFromObject(m));
-    for (const list of [wallBoxes, grappleFloors]) {
+    for (const list of [wallBoxes, floorBoxes()]) {
       for (const box of list) {
         if (!rayHitBox(grappleRay, box, _gHit)) continue;
         const d = _gHit.distanceTo(grappleRay.origin);
@@ -9026,7 +9024,7 @@
     updateUtility(dt);
     updateNadeChip(dt);
     updatePackChip(dt);
-    if (!groundBoxes) groundBoxes = groundMeshes.map((m) => new THREE.Box3().setFromObject(m));
+    floorBoxes();
     for (const g of grenades) {
       if (g.state === "idle") continue;
       const B = BLAST[g.kind];
@@ -9179,12 +9177,18 @@
   }
 
   let groundBoxes = null;   // platforms you can stand on, built once on first use
+  // (moving platforms are left out: their solid box is in wallBoxes and follows them every frame, while a copy made here
+  // would stay where the platform was when it was made, so a hook, knife or grenade would hit thin air there)
+  function floorBoxes() {
+    if (!groundBoxes) { const moving = new Set(movers.map((mv) => mv.mesh)); groundBoxes = groundMeshes.filter((m) => !moving.has(m)).map((m) => new THREE.Box3().setFromObject(m)); }
+    return groundBoxes;
+  }
   const _kRay = new THREE.Ray(), _kStep = new THREE.Vector3(), _kTmp = new THREE.Vector3();
   const _kHit = new THREE.Vector3(), _kNormal = new THREE.Vector3(), _kStickDir = new THREE.Vector3();
   const _kRaycaster = new THREE.Raycaster();
 
   function updateThrownKnives(dt) {
-    if (!groundBoxes) groundBoxes = groundMeshes.map((m) => new THREE.Box3().setFromObject(m));
+    floorBoxes();
     for (const k of thrownPool) {
       if (k.state === "idle") continue;
       k.age += dt;
@@ -10937,7 +10941,7 @@
   function ctfBase(t) { const b = currentMap && currentMap.flags && currentMap.flags[t]; return b ? { x: b[0], z: b[1], y: b[2] === undefined ? FLOOR_Y : b[2] } : { x: 0, z: 0, y: FLOOR_Y }; }
   // the highest floor, roof, deck or crate top under a point that is no higher than the point (a flag dropped in mid-air falls to this)
   function surfaceBelow(x, y, z) {
-    if (!groundBoxes) groundBoxes = groundMeshes.map((m) => new THREE.Box3().setFromObject(m));
+    floorBoxes();
     let best = FLOOR_Y;
     for (const list of [wallBoxes, groundBoxes]) for (const b of list) {
       if (b.gate || x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) continue;
@@ -14601,7 +14605,7 @@
   setLoadout(SETTINGS.loadout);   // last, once the reload and ammo state it touches exist
   // whatever depends on the level's shape is redone every time a map loads
   levelLoadedHook = function (opts) {
-    groundBoxes = null; grappleFloors = null;
+    groundBoxes = null;
     navBuild(); buildMapViews();
     if (decalMesh) { for (let i = 0; i < DECAL_MAX; i++) decalMesh.setMatrixAt(i, _dM.makeScale(0, 0, 0)); decalMesh.instanceMatrix.needsUpdate = true; decalNext = 0; }
     for (const k of thrownPool) if (k.state !== "idle") retireKnife(k);
