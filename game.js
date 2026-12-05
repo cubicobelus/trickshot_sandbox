@@ -4405,7 +4405,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     railgun: {
-      name: "RAILGUN", group: railgunGroup, charge: 0.6, pierce: 3,   // hold fire to charge for 0.6 s: it fires by itself when full (let go early and nothing happens), through up to 3 targets or players in a line
+      name: "RAILGUN", group: railgunGroup, charge: 0.6, pierce: 3,   // hold fire to charge for 0.6 s: it fires by itself when full (a click is enough: it charges and fires even if you let go), through up to 3 targets or players in a line
       restPos: new THREE.Vector3(0.24, -0.25, -0.5), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       adsPos: new THREE.Vector3(0.0, -0.052, -0.32), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.7, fireRate: 1.0, auto: false, isMelee: false, usesAmmo: true,
@@ -8197,7 +8197,7 @@
       cancelReload();
     }
 
-    if (w.charge) {   // the railgun: holding the trigger charges it, and it fires by itself when it is full (updateGunStates)
+    if (w.charge) {   // the railgun: a click starts the charge, and it fires by itself when it is full (updateGunStates)
       if (vm.charge <= 0) { vm.charge = 0.0001; playRailCharge(w.charge); }
       return;
     }
@@ -8232,8 +8232,9 @@
   const _aimDir = new THREE.Vector3(), _pelletDir = new THREE.Vector3();
 
   // is the trigger really pulling: held, in game, no reload or swap in the way, and something to fire
-  function triggerLive(w) {
-    return mouseHeld && pointerLocked && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !(reload.active && !reload.shells) && (w.ammo > 0 || SETTINGS.unlimitedAmmo)
+  function triggerLive(w) { return mouseHeld && gunLive(w); }
+  function gunLive(w) {   // the same without the button: the railgun keeps charging after a click is let go
+    return pointerLocked && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !(reload.active && !reload.shells) && (w.ammo > 0 || SETTINGS.unlimitedAmmo)
       && run.state !== "countdown" && run.state !== "done" && !(net.active && (localDead || net.phase !== "play" || countingDown()));
   }
   // the guns that build up before they fire: the minigun spins up while the trigger is held; the railgun charges and fires itself when full
@@ -8244,8 +8245,8 @@
       vm.spin = Math.min(1, Math.max(0, vm.spin + (live ? dt / w.spinUp : -dt / (w.spinUp * 1.4))));
     } else vm.spin = Math.max(0, vm.spin - dt * 1.2);
     if (vm.charge > 0) {
-      if (w.charge && triggerLive(w)) { vm.charge += dt; if (vm.charge >= w.charge) { vm.charge = 0; fireRail(w); } }
-      else vm.charge = 0;   // let go early (or something got in the way): nothing fires
+      if (w.charge && gunLive(w)) { vm.charge += dt; if (vm.charge >= w.charge) { vm.charge = 0; fireRail(w); } }
+      else vm.charge = 0;   // something got in the way (a swap, a reload, death, the round ending, the hook): the charge is lost
     }
     if (w.draw && vm.draw > 0) {
       if (!mouseHeld) {   // let go: the arrow flies if the string was drawn all the way, else nothing
@@ -13732,7 +13733,7 @@
       { title: "Long shot", gun: "rifle", text: () => "You have the SNIPER for this one: hold " + keyOf("aim") + " to aim and hit a target from 30 m or more. Back away from the targets first.", done: () => !!tut.lastHit && tut.lastHit.aimed && tut.lastHit.dist >= 30 },
       { title: "Bow", gun: "bow", text: () => "You have the BOW: hold " + keyOf("fire") + " to draw, let go to loose the arrow (let go too early and nothing flies), and hit a target. It flies, so lead moving ones.", done: () => !!tut.lastHit && tut.lastHit.gun === "bow" },
       { title: "Crossbow", gun: "crossbow", text: () => "You have the CROSSBOW: " + keyOf("fire") + " shoots a bolt that flies and drops. Hit a target.", done: () => !!tut.lastHit && tut.lastHit.gun === "crossbow" },
-      { title: "Railgun", gun: "railgun", text: () => "You have the RAILGUN: hold " + keyOf("fire") + " to charge for 0.6 s and it fires by itself when full (let go early and nothing happens). The shot goes through up to 3 targets. Hit one.", done: () => !!tut.lastHit && tut.lastHit.gun === "railgun" },
+      { title: "Railgun", gun: "railgun", text: () => "You have the RAILGUN: click " + keyOf("fire") + " to charge for 0.6 s and it fires by itself when full (hold it to keep firing). The shot goes through up to 3 targets. Hit one.", done: () => !!tut.lastHit && tut.lastHit.gun === "railgun" },
     ], end: ["Guns and attachments done", "Every gun unlocks attachments as you land hits with it: see Attachments in the menu to fit them. Each gun has its own feel, so try them all in free play."] },
     { id: "modes", name: "Modes", map: "arena", blurb: "Score Attack, bots, online rooms, records and replays.", steps: [
       { title: "A taste of Score Attack", live: true, tick: (dt) => {
@@ -14601,6 +14602,7 @@
       updateGunStates(dt, w);
       if (w.auto) { if (mouseHeld) attack(); }
       else if (attackPressed) { vm.fanning = false; attack(); }
+      else if (w.charge && mouseHeld) attack();   // the railgun: a held trigger starts the next charge the moment the cooldown ends
       else if (w.fan && mouseHeld && elapsedTime - mouseDownAt >= w.fan.after && fireCooldown <= 0) { vm.fanning = true; attack(); }   // the revolver: held past a moment, the hammer is fanned
       attackPressed = false;
 

@@ -1542,7 +1542,21 @@ def test_new_guns(browser, base):
         mid = page.evaluate("[window.__dbg.vm.charge, window.__dbg.WEAPONS.railgun.ammo]")
         page.mouse.up(); step(page, 5)
         cancel = page.evaluate("[window.__dbg.vm.charge, window.__dbg.WEAPONS.railgun.ammo]")
-        check("the railgun charges while the trigger is held, and letting go early fires nothing", 0.2 < mid[0] < 0.5 and mid[1] == 3 and cancel == [0, 3], f"{mid} / {cancel}")
+        check("the railgun charges while the trigger is held, and keeps charging after you let go", 0.2 < mid[0] < 0.5 and mid[1] == 3 and cancel[0] > 0.3 and cancel[1] == 3, f"{mid} / {cancel}")
+        step(page, 30)
+        late = page.evaluate("[window.__dbg.vm.charge, window.__dbg.WEAPONS.railgun.ammo]")
+        check("a let-go click still fires one bolt when the charge is full", late == [0, 2], str(late))
+        step(page, 50)   # (the 1 s cooldown ends)
+        page.mouse.down(); step(page, 3); page.mouse.up(); step(page, 50)   # a short click (0.05 s)
+        short = page.evaluate("window.__dbg.WEAPONS.railgun.ammo")
+        check("a short click on the railgun (once the cooldown is over) fires one bolt after the charge time", short == 1, str(short))
+        page.evaluate("window.__dbg.WEAPONS.railgun.ammo = 3"); step(page, 80)
+        page.mouse.down(); step(page, 3); page.mouse.up(); step(page, 38)   # a bolt, then 0.8 s of its 1 s cooldown
+        page.mouse.down(); step(page, 60)   # held from just before the cooldown ends: the next charge starts by itself
+        held = page.evaluate("window.__dbg.WEAPONS.railgun.ammo")
+        page.mouse.up(); step(page, 2)
+        check("a trigger held from just before the cooldown ends fires the next bolt without a second click", held == 1, str(held))
+        page.evaluate("window.__dbg.WEAPONS.railgun.ammo = 3"); step(page, 80)
         page.evaluate("""() => { const D = window.__dbg, p = D.yawObject.position; p.set(0, p.y, 26); D.player.feetY = 0.25; D.yawObject.rotation.y = 0; D.pitchObject.rotation.x = 0; D.player.velocity.set(0, 0, 0); }""")
         step(page, 3)
         page.evaluate("""() => { const D = window.__dbg, y0 = D.camera.getWorldPosition(D.yawObject.position.clone()).y;
