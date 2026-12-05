@@ -1571,7 +1571,7 @@ def test_new_guns(browser, base):
         short = page.evaluate("window.__dbg.WEAPONS.railgun.ammo")
         check("a short click on the railgun (once the cooldown is over) fires one bolt after the charge time", short == 1, str(short))
         page.evaluate("window.__dbg.WEAPONS.railgun.ammo = 3"); step(page, 80)
-        page.mouse.down(); step(page, 3); page.mouse.up(); step(page, 38)   # a bolt, then 0.8 s of its 1 s cooldown
+        page.mouse.down(); step(page, 3); page.mouse.up(); step(page, 85)   # a bolt fires 0.6 s in; now 0.9 s into its 1 s cooldown
         page.mouse.down(); step(page, 60)   # held from just before the cooldown ends: the next charge starts by itself
         held = page.evaluate("window.__dbg.WEAPONS.railgun.ammo")
         page.mouse.up(); step(page, 2)
