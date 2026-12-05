@@ -1766,7 +1766,7 @@ def debug_site():
         src = fh.read().replace("\r\n", "\n")
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, GG_TIER, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
-            "targets, camera, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
+            "targets, camera, viewmodelRoot, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
             "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
@@ -1900,6 +1900,19 @@ def test_shots_after_death(browser, base):
         }""")
         check("every gun game setup has a scope on the sniper and an optic on the marksman rifle and crossbow", not gg["bad"], str(gg))
         check("and the setup is different from game to game", gg["varied"] > 20, str(gg["varied"]))
+        # the held gun is hidden while you are dead and back after the respawn
+        page.evaluate("""() => {
+          const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you');
+          D.net.cd = 0; me.alive = true; me.protectUntil = 0; me.hp = 100; bot.alive = true;
+          D.hostDealDamage(bot, me, 500, { pts: 0, tags: [], head: false, g: 'smg' });
+        }""")
+        step(page, 5)
+        dead = page.evaluate("[window.__dbg.net.players.get('you').alive, window.__dbg.viewmodelRoot.visible]")
+        check("the held gun is hidden while you are dead", dead[0] is False and dead[1] is False, str(dead))
+        page.evaluate("() => { const D = window.__dbg; D.hostRespawn(D.net.players.get('you'), false); }")
+        step(page, 20)
+        back = page.evaluate("[window.__dbg.net.players.get('you').alive, window.__dbg.viewmodelRoot.visible]")
+        check("and shows again after the respawn", back == [True, True], str(back))
         check("the checks run without errors", not errors, "; ".join(errors[:2]))
         page.close()
     finally:

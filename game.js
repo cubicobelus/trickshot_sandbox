@@ -14541,6 +14541,8 @@
     const realDt = Math.min(clock.getDelta(), 0.05);
     let dt = realDt;
     if (replay.active) { updateReplay(realDt); return; }
+    // the held gun is not shown while you are dead, after a room or practice match ends, or after a Score Attack run ends (every frame, so it cannot stick)
+    viewmodelRoot.visible = !(localDead || (net.active && net.phase === "results") || run.state === "done");
 
     if (hitStopTimer > 0) {
       hitStopTimer -= realDt;
