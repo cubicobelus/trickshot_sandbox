@@ -759,9 +759,10 @@ def test_play_setup(browser, base):
     step(page, 3)
     check("in a gun game the loadout buttons and attachments are locked", page.evaluate("document.querySelectorAll('#loadout button:not([disabled])').length === 0 && document.getElementById('attach-open').disabled"))
     hot = page.eval_on_selector_all("#hotbar .slot", "els => els.map(e => e.textContent)")
-    # the ladder is rolled fresh each game, easiest tier first: an SMG, dual SMGs or the machine pistol, or (when none of those was rolled)
-    # a tier-2 rifle. The exact "first rung in hand" check is in test_gungame_ladder, which can read the ladder.
-    openers = ("SMG", "DUAL SMG", "MACHINE PISTOL", "RIFLE", "AK", "BURST")
+    # the ladder is rolled fresh each game (10 of the pool), easiest tier first: an SMG, dual SMGs or the machine pistol, or a tier-2 rifle,
+    # or (about 1 game in 300, when none of those six was rolled) a tier-3 gun. Ten from the pool always include a tier-3-or-easier gun.
+    # The exact "first rung in hand" check is in test_gungame_ladder, which can read the ladder.
+    openers = ("SMG", "DUAL SMG", "MACHINE PISTOL", "RIFLE", "AK", "BURST", "LMG", "MINIGUN", "SHOTGUN")
     check("and the gun in your hand is one of the easiest guns (the ladder's first), not the DMR you picked",
           any(any(o in h.upper() for o in openers) for h in hot) and not any("DMR" in h.upper() for h in hot), " | ".join(hot))
     page.click("#mp-leave-btn")
