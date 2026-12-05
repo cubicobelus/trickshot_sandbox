@@ -11169,7 +11169,13 @@
   // Their positions are moved here; a shot is resolved by working out where its aim lands on the target.
   // ======================================================================
   const BOT_GUNS = GUNS.filter((id) => !["launcher", "rpg"].includes(id));   // (bots do not fire blast weapons)
-  const BOT_NAMES = ["Rex", "Nova", "Blitz", "Echo", "Vega"];
+  const BOT_NAMES = ["Rex", "Nova", "Blitz", "Echo", "Vega", "Jinx", "Onyx", "Zed", "Pike", "Rook", "Juno", "Kilo", "Moss", "Flint", "Ash", "Quill", "Sable", "Talon", "Volt", "Wren", "Cobra", "Dash", "Ember", "Hex"];
+  // every match (a practice game or a hosted room) deals the names in a new order; a bot keeps its name all match, and none repeat (15 bots at most, 24 names)
+  let botNameOrder = BOT_NAMES.slice();
+  function shuffleBotNames() {
+    botNameOrder = BOT_NAMES.slice();
+    for (let i = botNameOrder.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [botNameOrder[i], botNameOrder[j]] = [botNameOrder[j], botNameOrder[i]]; }
+  }
   // react: seconds before a bot starts shooting at something it sees; err: aim error in degrees; turn: rad/s;
   // head: how often it goes for the head; speed: u/s; burst: shots per burst for automatics; pause: seconds between bursts
   const BOT_LEVELS = {
@@ -11208,7 +11214,7 @@
   function gauss() { return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()); }
 
   function addBot(i, level) {
-    const p = makePlayerRecord("bot" + i, "Bot " + BOT_NAMES[i % BOT_NAMES.length], PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length]);
+    const p = makePlayerRecord("bot" + i, "Bot " + botNameOrder[i % botNameOrder.length], PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length]);
     p.bot = true;
     p.ai = { lvl: BOT_LEVELS[level] || BOT_LEVELS.medium, gun: "ar", ammo: 30, reloadT: 0, fireT: 1, burstLeft: 0, seeT: 0, strafe: 1, strafeT: 0,
       stuckT: 0, aimYaw: 0, aimPitch: 0, tspd: 0, tx: 0, tz: 0, vy: 0, path: [], pi: 0, repath: 0, climb: null, perch: null, perchT: 0, perchWait: 6 + Math.random() * 14 };
@@ -12122,6 +12128,7 @@
   }
 
   function mpEnter(role, code) {
+    if (role === "host") shuffleBotNames();   // a new match, a new order of bot names
     net.active = true; net.role = role; net.code = code;
     net.players.clear(); net.ttSynced = false; net.ttOffset = 0;
     net.phase = "play"; net.left = ROUND_SECONDS; net.leftRecv = nowMs(); net.lastHostMsg = nowMs();

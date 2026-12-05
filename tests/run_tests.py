@@ -497,6 +497,23 @@ def test_bots(browser, base):
     page.click("#mp-leave-btn")
     page.wait_for_timeout(200)
     check("leaving practice returns to the multiplayer menu", page.is_visible("#mp-connect") and page.is_hidden("#mp-room"))
+    # the most bots (a battle royale on a big map): every bot has its own name, and the order changes from match to match
+    def many_bots():
+        page.click("#mp-card-practice")
+        page.wait_for_timeout(100)
+        page.click('#ps-modes .ps-card[data-mode="br"]')
+        page.evaluate("document.getElementById('ps-rules').open = true")
+        page.evaluate("() => { const s = document.getElementById('ps-bots'); s.value = s.options[s.options.length - 1].value; s.dispatchEvent(new Event('change', { bubbles: true })); }")
+        page.click("#ps-go")
+        page.wait_for_timeout(300)
+        out = page.eval_on_selector_all("#mp-players li", "els => els.map(e => e.textContent)")
+        page.click("#mp-leave-btn")
+        page.wait_for_timeout(200)
+        return [n for n in out if "BOT" in n.upper()]
+    bots1 = many_bots()
+    bots2 = many_bots()
+    check("the most bots all have different names", len(bots1) >= 8 and len(set(bots1)) == len(bots1), f"{len(bots1)}: " + "; ".join(bots1))
+    check("and the names are dealt in a new order each match", bots1 != bots2, "; ".join(bots1[:4]) + " / " + "; ".join(bots2[:4]))
     # team deathmatch against bots, first to 5
     start_practice(page, mode="tdm", bots=3, limit=5)
     page.wait_for_timeout(300)
