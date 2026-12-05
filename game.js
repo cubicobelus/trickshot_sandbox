@@ -349,7 +349,8 @@
     quality: "auto", showFps: false, trickFeed: true, attach: {}, skin: {}, padOn: true, padLook: 1, reduceMotion: false, highContrast: false, soundCues: false, hudScale: 1, colorblindTargets: false, bulletHoles: true, damageNumbers: true, fullscreen: true, map: "arena",   // graphics: auto / high / medium / low, and the frame counter
     // sound levels, on top of the master volume
     volGuns: 1, volMove: 1, volHits: 1, volKnife: 1, volGear: 1,
-    loadout: "rifle",   // the one gun carried alongside the knife
+    loadout: "rifle",   // the one gun carried alongside the knife (with Random on, the gun it last rolled: always a real gun)
+    randomGun: false,   // the Random loadout: a new random gun on every spawn
     nade: "frag",       // what G throws: frag, sticky, smoke or flash
     playMode: "free",   // "free" play, or a Score Attack run: "sa60"
     // how many of each target kind are up at once
@@ -5959,6 +5960,13 @@
     renderLoadout();
     if (prev !== id) saveSettings();
   }
+  // the Random loadout: each spawn rolls a gun (not the launcher or RPG, and not the one you just had), with your own attachments for it.
+  // Only ever a real gun ends up in SETTINGS.loadout, so the network and the bots never see "random".
+  function rollRandomGun() {
+    if (!SETTINGS.randomGun || ggOn || tut.active) return;
+    const pool = GUNS.filter((id) => id !== "launcher" && id !== "rpg" && id !== SETTINGS.loadout);
+    setLoadout(pool[Math.floor(Math.random() * pool.length)]);
+  }
   // the menu shows a few favourites, plus your gun if it is not one of them, and a More button for the rest
   const QUICK_GUNS = ["rifle", "ar", "shotgun"];
   const GUN_CLASSES = [["Snipers and marksman", ["rifle", "dmr"]], ["Rifles", ["ar", "ak", "burst"]], ["SMGs", ["smg", "dual", "mpistol"]], ["Machine guns", ["lmg", "minigun"]], ["Specialty", ["crossbow", "bow", "launcher", "rpg", "railgun"]], ["Shotguns", ["shotgun", "combat", "sawed"]], ["Pistols", ["pistol", "revolver"]]];
@@ -5971,19 +5979,29 @@
   const loadoutEl = document.getElementById("loadout"), loadoutPopupEl = document.getElementById("loadout-popup"), loadoutGroupsEl = document.getElementById("loadout-groups");
   const gunButton = (id) => {
     const b = document.createElement("button");
-    b.type = "button"; b.dataset.gun = id; b.className = "lo-gun" + (id === SETTINGS.loadout ? " active" : "");
+    b.type = "button"; b.dataset.gun = id; b.className = "lo-gun" + (id === SETTINGS.loadout && !SETTINGS.randomGun ? " active" : "");
     b.innerHTML = iconSVG(id) + WEAPONS[id].name;
     b.addEventListener("click", () => {
-      const again = id === SETTINGS.loadout;   // a second click on your gun opens its attachments
-      setLoadout(id); setLoadoutPopup(false);
+      const again = id === SETTINGS.loadout && !SETTINGS.randomGun;   // a second click on your gun opens its attachments
+      SETTINGS.randomGun = false;
+      setLoadout(id); setLoadoutPopup(false); saveSettings();
       if (again) setAttachPopup(true);
     });
+    return b;
+  };
+  const randomButton = () => {   // a die: a new random gun every spawn
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.random = "1"; b.className = "lo-gun" + (SETTINGS.randomGun ? " active" : "");
+    b.title = "A random gun every time you spawn";
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor"/></svg>' + "RANDOM";
+    b.addEventListener("click", () => { SETTINGS.randomGun = true; rollRandomGun(); setLoadoutPopup(false); renderLoadout(); saveSettings(); });
     return b;
   };
   function renderLoadout() {
     loadoutEl.textContent = "";
     const label = document.createElement("span"); label.className = "lo-label"; label.textContent = "Loadout"; loadoutEl.appendChild(label);
-    for (const id of QUICK_GUNS.includes(SETTINGS.loadout) ? QUICK_GUNS : [...QUICK_GUNS, SETTINGS.loadout]) loadoutEl.appendChild(gunButton(id));
+    for (const id of QUICK_GUNS.includes(SETTINGS.loadout) || SETTINGS.randomGun ? QUICK_GUNS : [...QUICK_GUNS, SETTINGS.loadout]) loadoutEl.appendChild(gunButton(id));
+    loadoutEl.appendChild(randomButton());
     const more = document.createElement("button");
     more.type = "button"; more.id = "loadout-more"; more.className = "lo-more"; more.title = "Every gun and the grenades";
     more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>MORE';   // (an icon like the guns beside it: the rest of the guns and the grenade picker)
@@ -6020,6 +6038,10 @@
       sec.appendChild(row);
       const tip = document.createElement("p"); tip.className = "g-note"; tip.textContent = NADE_TIPS[SETTINGS.nade]; sec.appendChild(tip);
       loadoutGroupsEl.prepend(sec);
+      const rsec = document.createElement("div"); rsec.className = "lo-group";   // Random sits first, above the grenade
+      rsec.innerHTML = "<h3>Surprise me</h3>";
+      const rrow = document.createElement("div"); rrow.className = "lo-row"; rrow.appendChild(randomButton()); rsec.appendChild(rrow);
+      loadoutGroupsEl.prepend(rsec);
     }
     loadoutPopupEl.hidden = !open;
   }
@@ -6151,6 +6173,8 @@
     if (typeof saved.unlimitedAmmo === "boolean") SETTINGS.unlimitedAmmo = saved.unlimitedAmmo;
     if (typeof saved.linkY === "boolean") sensLink.checked = saved.linkY;
     if (typeof saved.loadout === "string" && GUNS.includes(saved.loadout)) SETTINGS.loadout = saved.loadout;
+    if (typeof saved.randomGun === "boolean") SETTINGS.randomGun = saved.randomGun;
+    else if (saved.loadout === "random") SETTINGS.randomGun = true;
     if (["frag", "sticky", "smoke", "flash"].includes(saved.nade)) SETTINGS.nade = saved.nade;
     if (saved.skin && typeof saved.skin === "object") for (const g of GUNS) if (typeof saved.skin[g] === "string" && (GUN_SKINS[g] || []).includes(saved.skin[g])) SETTINGS.skin[g] = saved.skin[g];
     if (saved.attach && typeof saved.attach === "object") {   // only what the catalogue has
@@ -10259,6 +10283,7 @@
   }
 
   function teleportLocal(x, z) {
+    rollRandomGun();   // (the Random loadout: every spawn, run start and map load is a new gun)
     yawObject.position.set(x, 0.25 + player.viewHeight, z);
     yawObject.rotation.y = Math.atan2(x, z);        // face the middle of the arena
     pitchObject.rotation.x = 0;

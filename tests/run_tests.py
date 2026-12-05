@@ -145,6 +145,26 @@ def test_game(browser, base):
     check("picking from More closes it, keeps the gun in the row and selects it",
           not page.is_visible("#loadout-popup") and page.is_visible("#loadout button.active[data-gun=dmr]"))
 
+    # the Random loadout: a die in the row and in More, remembered, and the gun in hand is always a real one
+    page.keyboard.press("Escape")
+    check("the loadout row has a Random button (an icon)", page.is_visible("#loadout button[data-random]") and page.is_visible("#loadout button[data-random] svg"))
+    page.click("#loadout-more")
+    check("the More popup has a Random button too", page.is_visible("#loadout-popup button[data-random]"))
+    page.click("#loadout-popup button[data-random]")
+    check("choosing Random marks it as the chosen loadout", page.evaluate("!!document.querySelector('#loadout button[data-random].active') && !document.querySelector('#loadout button[data-gun].active')"))
+    saved = page.evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /settings/i.test(k)))).randomGun")
+    page.reload()
+    page.wait_for_timeout(500)
+    check("and the Random choice survives a reload", saved is True and page.evaluate("!!document.querySelector('#loadout button[data-random].active')"), str(saved))
+    page.click("#start-btn")
+    step(page, 30)
+    held = page.eval_on_selector_all("#hotbar .slot", "els => els.map(e => e.textContent)")
+    check("with Random on, the gun in hand is a real gun (not the launcher or RPG)", len(held) == 2 and "LAUNCHER" not in held[0].upper() and "RPG" not in held[0].upper(), " | ".join(held))
+    page.evaluate("__unlock()")
+    step(page, 3)
+    page.click("#loadout button[data-gun=ar]")
+    check("picking a gun turns Random off", page.evaluate("!document.querySelector('#loadout button[data-random].active')"))
+
     for gun in guns:
         pick_gun(page, gun)
         page.click("#start-btn")
@@ -1913,6 +1933,17 @@ def test_shots_after_death(browser, base):
         step(page, 20)
         back = page.evaluate("[window.__dbg.net.players.get('you').alive, window.__dbg.viewmodelRoot.visible]")
         check("and shows again after the respawn", back == [True, True], str(back))
+        # Random loadout: every spawn is a real gun from the list, and it varies
+        page.evaluate("window.__dbg.SETTINGS.randomGun = true")
+        seen = []
+        for _ in range(8):
+            page.evaluate("() => { const D = window.__dbg, me = D.net.players.get('you'); me.alive = true; D.hostRespawn(me, false); }")
+            step(page, 3)
+            seen.append(page.evaluate("[window.__dbg.vm.current, window.__dbg.SETTINGS.loadout]"))
+        okl = page.evaluate("window.__dbg.GUNS.filter((g) => g !== 'launcher' && g !== 'rpg')")
+        check("with Random on, every respawn is a real gun (never the launcher, RPG, knife or 'random')", all(c == l and c in okl for c, l in seen), str(seen))
+        check("and the gun changes between spawns", len({c for c, _ in seen}) >= 2, str(seen))
+        page.evaluate("window.__dbg.SETTINGS.randomGun = false")
         check("the checks run without errors", not errors, "; ".join(errors[:2]))
         page.close()
     finally:
@@ -2676,7 +2707,7 @@ def run_one(name, browser, base):
     try:
         NAMES[name](browser, base)
     except Exception:
-        check(NAMES[name].__name__ + " ran to the end", False, traceback.format_exc().splitlines()[-1])
+        check(NAMES[name].__name__ + " ran to the end", False, traceback.format_exc()[-500:].replace(chr(10), " | "))
     print(f"   [{name}: {time.time() - t0:.0f} s]")
     return before, sum(1 for _, ok, _ in results[before:] if not ok)
 
