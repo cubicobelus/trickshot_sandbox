@@ -5838,7 +5838,7 @@
     WEAPON_BASE[id] = { mag: w.magSize, spread: w.spread, spreadAds: w.spreadAds, recoil: w.recoil, kick: w.kick, flash: w.flashScale, reload: Object.assign({}, w.reload), adsY: w.adsPos.y, muzzleZ: w.muzzle ? w.muzzle.z : 0 };
   }
   const baseMag = (id) => (WEAPON_BASE[id] ? WEAPON_BASE[id].mag : WEAPONS[id].magSize);
-  let devUnlockAll = false;   // the dev tools window (the \ key) turns this on: every attachment opens, for testing; otherwise each unlocks by hits landed with its gun
+  let devUnlockAll = false;   // the dev tools window (?dev, then the \ key) turns this on: every attachment opens, for testing; otherwise each unlocks by hits landed with its gun
   const attachUnlocked = (gun, opt) => devUnlockAll || ((stats.guns[gun] && stats.guns[gun].hits) || 0) >= opt.need;
   let ggPresetKey = null, ggPresetMap = {};   // the gun game's attachments for each gun (parsed from the host's string, see makeGgPreset)
   function ggParsePreset(str) {
@@ -13532,7 +13532,8 @@
   attachPopupEl.addEventListener("click", (e) => { if (e.target === attachPopupEl) setAttachPopup(false); });
   window.addEventListener("keydown", (e) => { if (e.code === "Escape" && !attachPopupEl.hidden) setAttachPopup(false); });
 
-  // ---- dev tools: press \ (backslash) for a small window of test switches (nothing here is saved) ----
+  // ---- dev tools: with ?dev in the address, press \ (backslash) for a small window of test switches (nothing here is saved) ----
+  const DEV_ON = new URLSearchParams(location.search).has("dev");   // players never meet it by accident
   const devPopupEl = document.getElementById("dev-popup");
   const DEV_TOOLS = [
     { id: "unlock", name: "Unlock all attachments", get on() { return devUnlockAll; },
@@ -13580,7 +13581,7 @@
   window.addEventListener("keydown", (e) => {
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.code === "Backslash") { e.preventDefault(); setDevPopup(devPopupEl.hidden); }
+    if (e.code === "Backslash" && DEV_ON) { e.preventDefault(); setDevPopup(devPopupEl.hidden); }
     else if (e.code === "Escape" && !devPopupEl.hidden) setDevPopup(false);
   });
 

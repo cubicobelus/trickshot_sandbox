@@ -821,7 +821,7 @@ def test_play_setup(browser, base):
 def test_attachments(browser, base):
     """Attachments: locked until you have landed hits with the gun, then fitted, saved, and they change the gun."""
     import json
-    page, errors = open_page(browser, base + "/index.html")
+    page, errors = open_page(browser, base + "/index.html?dev")
     page.click("#attach-open")
     page.wait_for_timeout(150)
     locked = page.eval_on_selector_all("#attach-slots .at-opt.locked", "els => els.length")
@@ -2212,7 +2212,7 @@ def test_more_guns(browser, base):
 
 def test_dev_tools(browser, base):
     """The dev tools window (backslash): +100 hits raises the gun's hits and announces unlocks; infinite ammo follows the setting; the bot button is a practice start."""
-    page, errors = open_page(browser, base + "/index.html")
+    page, errors = open_page(browser, base + "/index.html?dev")
     page.evaluate("() => { localStorage.removeItem('tsb-unlocks-seen'); localStorage.setItem('tsb-stats', JSON.stringify({since: '2026-01-01', kinds: {}, guns: {ar: {shots: 0, hits: 0, points: 0}}, tricks: {}})); }")
     page.reload()
     page.wait_for_timeout(400)
@@ -2239,13 +2239,19 @@ def test_dev_tools(browser, base):
     check("Infinite ammo switches off again", not page.is_checked("#unlimited-ammo"))
     check("no JS errors from the dev tools", not errors, "; ".join(errors[:2]))
     page.close()
+    page, errors = open_page(browser, base + "/index.html")   # a player's address: no ?dev
+    page.keyboard.press("Backslash")
+    page.wait_for_timeout(150)
+    check("without ?dev the backslash key opens nothing", not page.is_visible("#dev-popup"))
+    check("the start screen credits cubicobelus", page.is_visible("#credit") and page.inner_text("#credit") == "A GAME BY CUBICOBELUS", page.inner_text("#credit"))
+    page.close()
 
 
 def test_attach_extras(browser, base):
     """The bipod and slugs: they show in the attachments window and change the gun's numbers; the sling is gone."""
     server, dbase, tmp = debug_site()
     try:
-        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page, errors = open_page(browser, dbase + "/index.html?dev", 800, 450)
         page.keyboard.press("Backslash")
         page.click('#dev-list button[data-dev="unlock"]')
         page.keyboard.press("Backslash")
