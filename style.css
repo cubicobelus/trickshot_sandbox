@@ -231,6 +231,10 @@
   #hitmark svg { position: absolute; left: -14px; top: -14px; overflow: visible; }
   #hitmark.show { animation: hitpop 0.22s ease-out; }
   @keyframes hitpop { 0% { opacity: 1; transform: scale(0.6); } 100% { opacity: 0; transform: scale(1.5); } }
+  /* the thrower's note that a flash got someone */
+  #flash-pop { position: absolute; top: calc(50% + 34px); left: 50%; transform: translateX(-50%); font: bold 18px var(--font-ui); letter-spacing: 3px; color: var(--gold-soft); text-shadow: 0 0 12px rgba(0,0,0,0.8), 0 2px 0 rgba(0,0,0,0.6); pointer-events: none; opacity: 0; z-index: 11; }
+  #flash-pop.pop { animation: flashpop 1s ease-out forwards; }
+  @keyframes flashpop { 0% { opacity: 0; transform: translateX(-50%) scale(1.4); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-8px); } }
   #crosshair svg, .xh-preview svg { display: block; overflow: visible; }
 
   /* accessibility: the HUD size, and a high-contrast look */

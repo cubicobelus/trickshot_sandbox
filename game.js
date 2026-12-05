@@ -8918,7 +8918,7 @@
     if (BLAST[g.kind].util) {   // smoke or a flash: no blast, nothing hurt, not a miss
       const at = g.mesh.position.clone();
       retireGrenade(g);
-      popUtility(g.kind, at);
+      popUtility(g.kind, at, true);
       if (net.active) sendToHost({ t: "blast", k: g.kind, o: [r2(at.x), r2(at.y), r2(at.z)], h: [] });
       return;
     }
@@ -8998,8 +8998,8 @@
   const flashLight = new THREE.PointLight(0xffffff, 0, 30, 2);
   scene.add(flashLight);
   let flashLightAge = 99, flashBlind = 0;
-  const flashEl = document.getElementById("flash-white"), smokeVeilEl = document.getElementById("smoke-veil");
-  function popUtility(kind, pos) {
+  const flashEl = document.getElementById("flash-white"), smokeVeilEl = document.getElementById("smoke-veil"), flashPopEl = document.getElementById("flash-pop");
+  function popUtility(kind, pos, mine) {
     if (kind === "smoke") {
       if (smokeClouds.length >= 3) { const old = smokeClouds.shift(); for (const q of old.puffs) { q.p.busy = false; q.p.sp.visible = false; } }
       const gy = Math.max(surfaceBelow(pos.x, pos.y + 0.3, pos.z), pos.y - 3);
@@ -9028,13 +9028,24 @@
         flashBlind = Math.max(flashBlind, 0.3 + 3.4 * sN);
       }
     }
-    if (net.active && net.role === "host") for (const q of net.players.values()) {   // bots: as blind, for as long
-      if (!q.bot || !q.alive || !q.ai) continue;
+    const flashed = [];   // everyone else it blinds. Each client works this out from the broadcast blast (positions and facing are already known), so no extra message is needed
+    for (const q of net.players.values()) {
+      if (q.id === net.id || !q.alive) continue;
+      const hostBot = net.role === "host" && q.bot && q.ai;
+      const yaw = hostBot ? q.ai.aimYaw : q.yaw;
       const d = Math.hypot(q.x - pos.x, q.y + 1.6 - pos.y, q.z - pos.z);
       if (d >= FLASH_R || !botLineClear(pos.x, pos.y + 0.15, pos.z, q.x, q.y + 1.6, q.z)) continue;
-      const fx = -Math.sin(q.ai.aimYaw), fz = -Math.cos(q.ai.aimYaw), look = (fx * (pos.x - q.x) + fz * (pos.z - q.z)) / Math.max(Math.hypot(pos.x - q.x, pos.z - q.z), 0.1);
-      const k = look > 0.55 ? 1 : look > 0 ? 0.55 : 0.2;
-      q.ai.blindT = Math.max(q.ai.blindT || 0, 0.3 + 3.4 * k * Math.pow(1 - d / FLASH_R, 0.6));
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw), look = (fx * (pos.x - q.x) + fz * (pos.z - q.z)) / Math.max(Math.hypot(pos.x - q.x, pos.z - q.z), 0.1);
+      const k = look > 0.55 ? 1 : look > 0 ? 0.55 : 0.2, blind = 0.3 + 3.4 * k * Math.pow(1 - d / FLASH_R, 0.6);
+      if (hostBot) q.ai.blindT = Math.max(q.ai.blindT || 0, blind);   // bots: as blind, for as long
+      q.blindT = Math.max(q.blindT || 0, blind);   // (the glow on their face fades with it)
+      flashed.push(q);
+    }
+    if (mine && flashed.length) {   // only the thrower hears of it
+      const n = flashed.length;
+      flashPopEl.textContent = n > 1 ? "BLINDED × " + n : "BLINDED";
+      flashPopEl.classList.remove("pop"); void flashPopEl.offsetWidth; flashPopEl.classList.add("pop");
+      feedLine("You flashed " + (n > 1 ? n + " players" : "<b>" + esc(flashed[0].name) + "</b>"));
     }
   }
   function updateUtility(dt) {
@@ -9904,6 +9915,9 @@
       const hand = addPart(g, AVG.glove, body, 0, 0, 0);
       arms.push({ sx, upper, fore, hand, shoulder: new THREE.Vector3(sx * 0.34, 1.38, 0) });
     }
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xfff1b8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.position.set(0, 0, -0.16); glow.scale.setScalar(0.9); glow.visible = false; headPivot.add(glow);   // a flashed player's face: made once, shown while they are blind
+    g.userData.glow = glow;
     g.userData.pivot = headPivot;
     g.userData.guns = guns;
     g.userData.launcher = launcher;
@@ -10005,6 +10019,8 @@
     for (const p of net.players.values()) {
       if (p.id === net.id || !p.mesh) continue;
       const m = p.mesh, fu = m.userData;
+      if (p.blindT > 0 && p.alive) { p.blindT -= dt; fu.glow.visible = p.blindT > 0; fu.glow.material.opacity = Math.min(1, Math.max(p.blindT, 0) / 1.1); }
+      else if (fu.glow.visible) fu.glow.visible = false;
       if (!p.alive) {   // shot dead: they fall over backwards, lie there a moment, then go
         if (p.ropeSet) p.ropeSet.rope.visible = p.ropeSet.head.visible = false;
         if (fu.deadT === undefined) { fu.deadT = 0; fu.deadRoll = (Math.random() - 0.5) * 0.8; fu.tag.visible = false; }

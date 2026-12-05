@@ -2700,9 +2700,61 @@ def test_host_bots(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_flash_feedback(browser, base):
+    """A flash that blinds someone: the thrower sees BLINDED and a feed line, the blinded player's face glows and fades, and a bot behind a wall is not blinded."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 900, 560)
+        page.click("#start-btn")
+        step(page, 30)
+        page.evaluate("__unlock()")
+        step(page, 3)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        start_practice(page, mode="dm", bots=1, level="easy")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        # the bot stands 6 m in front of the flash and faces it; we throw from out in the open
+        setup = """(wall) => {
+          const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you'), V = D.yawObject.position.constructor;
+          D.net.cd = 0; me.protectUntil = 0; bot.protectUntil = 0; bot.hp = 100; me.alive = true; me.hp = 100; bot.blindT = 0; bot.ai.blindT = 0;
+          bot.x = me.x + 6; bot.z = me.z; bot.y = me.y; bot.snap = true; bot.ai.aimYaw = bot.yaw = Math.PI / 2;   // faces -x, toward the flash
+          if (wall) D.__wall = { min: new V(me.x + 2.9, me.y - 1, me.z - 4), max: new V(me.x + 3.1, me.y + 6, me.z + 4) }, D.wallBoxes.push(D.__wall);
+          const g = D.grenades[5];
+          g.kind = "flash"; g.mesh.position.set(me.x, me.y + 1, me.z); g.from.copy(g.mesh.position); g.vel.set(0, 0, 0); g.age = 0; g.remote = false; g.snap = null; g.state = "flying"; g.mesh.visible = true;
+          D.explodeGrenade(g);
+        }"""
+        page.evaluate(setup, True)
+        step(page, 2)
+        shown = page.evaluate("(() => { const b = [...window.__dbg.net.players.values()].find((p) => p.bot); return b.mesh.userData.glow.visible; })()")
+        pop = page.evaluate("(() => { const e = document.getElementById('flash-pop'); return e.className + '|' + e.textContent; })()")
+        check("a flash behind a wall blinds no one: no BLINDED popup and no glow", not shown and pop.endswith("|"), f"{shown} {pop}")
+        page.evaluate("() => { const D = window.__dbg; D.wallBoxes.splice(D.wallBoxes.indexOf(D.__wall), 1); }")
+        page.evaluate(setup, False)
+        step(page, 2)
+        pop = page.evaluate("(() => { const e = document.getElementById('flash-pop'); return e.className + '|' + e.textContent; })()")
+        check("a flash that blinds a bot shows BLINDED near the crosshair", pop == "pop|BLINDED", pop)
+        feed = page.inner_text("#killfeed")
+        check("and a feed line for the thrower only", "You flashed" in feed, feed)
+        glow = page.evaluate("(() => { const b = [...window.__dbg.net.players.values()].find((p) => p.bot); const g = b.mesh.userData.glow; return [g.visible, g.material.opacity, b.blindT]; })()")
+        check("the blinded bot's face glows", glow[0] is True and glow[1] > 0.5, str(glow))
+        page.evaluate("() => { const b = [...window.__dbg.net.players.values()].find((p) => p.bot); b.x += 0.01; }")
+        page.evaluate("""() => { const D = window.__dbg, b = [...D.net.players.values()].find((p) => p.bot); D.camera.parent.parent.rotation.y = Math.atan2(-(b.x - D.yawObject.position.x), -(b.z - D.yawObject.position.z)); }""")
+        step(page, 3)
+        os.makedirs(OUT, exist_ok=True)
+        page.screenshot(path=os.path.join(OUT, "flash_glow.png"))
+        step(page, 330)
+        glow2 = page.evaluate("(() => { const b = [...window.__dbg.net.players.values()].find((p) => p.bot); return b.mesh.userData.glow.visible; })()")
+        check("the glow is gone once the blindness wears off", glow2 is False, str(glow2))
+        check("flash feedback runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # the tests, in the order they run; a name is the function name without "test_"
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
