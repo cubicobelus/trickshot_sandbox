@@ -759,7 +759,7 @@ def test_play_setup(browser, base):
     check("gun game shows your level in the timer", "gun game" in gg_label and f"0 / {pool + 1} guns" in gg_label, gg_label)
     page.evaluate("__unlock()")
     step(page, 3)
-    check("in a gun game the loadout buttons and attachments are locked", page.evaluate("document.querySelectorAll('#loadout button:not([disabled])').length === 0 && document.getElementById('attach-open').disabled"))
+    check("in a gun game the loadout buttons and attachments are hidden", not page.is_visible("#loadout") and not page.is_visible("#attach-open"))
     hot = page.eval_on_selector_all("#hotbar .slot", "els => els.map(e => e.textContent)")
     # the ladder is rolled fresh each game with a loose order (a gun can land about two tiers from its place), so the first gun can be a
     # fairly hard one: here we only check it is a gun game gun and not the DMR we picked. The exact "first rung in hand" check is in
@@ -768,6 +768,9 @@ def test_play_setup(browser, base):
           len(hot) > 0 and not any("DMR" in h.upper() for h in hot) and not any("LAUNCHER" in h.upper() or "RPG" in h.upper() for h in hot), " | ".join(hot))
     page.click("#mp-leave-btn")
     page.wait_for_timeout(200)
+    page.click('#mode-tabs .tab[data-mode="solo"]')
+    check("after the gun game the loadout buttons and attachments show again", page.is_visible("#loadout") and page.is_visible("#attach-open"))
+    page.click('#mode-tabs .tab[data-mode="mp"]')
     page.click("#mp-card-host")
     page.wait_for_timeout(100)
     modes = page.eval_on_selector_all("#ps-modes .ps-card", "els => els.map(e => e.dataset.mode)")

@@ -5989,9 +5989,9 @@
     more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>MORE';   // (an icon like the guns beside it: the rest of the guns and the grenade picker)
     more.addEventListener("click", () => setLoadoutPopup(true));
     loadoutEl.appendChild(more);
-    const locked = ggOn;   // (a gun game picks your gun for you)
-    for (const b of loadoutEl.querySelectorAll("button")) { b.disabled = locked; b.title = locked ? "The gun game picks your gun" : ""; }
-    document.getElementById("attach-open").disabled = locked;
+    const locked = ggOn;   // (a gun game picks your gun for you: the loadout row and the attachments button are hidden)
+    loadoutEl.style.display = locked ? "none" : "";
+    document.getElementById("attach-open").style.display = locked ? "none" : "";
   }
   function setLoadoutPopup(open) {
     if (open) {
