@@ -1009,7 +1009,33 @@
   const bounceBoxes = [];    // the subset you can wall-bounce off: actual walls and pillars
   // A round rock or tank is a box with `round: {x, z, r}`: the box is only its bounding square for quick rejection, and walking into it,
   // bouncing off it and shooting it all use the circle (see resolveWalls, nearestWallNormal and rayHitBox).
+  // `box.exact` (one Object3D or an array) is the visible shape: a ray that passes the box test must also hit it, and the point returned is its surface.
+  const rampRayBoxes = [];   // one box per ramp wedge, for rays only (never walked into: the slope is handled by rampHeight)
+  const _exactRaycaster = new THREE.Raycaster();
+  const _exactHits = [];
+  function rayHitExact(ray, exact, out) {
+    _exactRaycaster.near = 0; _exactRaycaster.far = 1e5;
+    _exactRaycaster.ray.origin.copy(ray.origin); _exactRaycaster.ray.direction.copy(ray.direction);
+    _exactHits.length = 0;
+    if (Array.isArray(exact)) { for (const o of exact) _exactRaycaster.intersectObject(o, true, _exactHits); }
+    else _exactRaycaster.intersectObject(exact, true, _exactHits);
+    let best = null;
+    for (const h of _exactHits) if (!best || h.distance < best.distance) best = h;
+    if (!best) return null;
+    if (best.face) _exactNormal.copy(best.face.normal).transformDirection(best.object.matrixWorld); else _exactNormal.set(0, 1, 0);
+    return out.copy(best.point);
+  }
+  const _exactNormal = new THREE.Vector3(), _exactTmp = new THREE.Vector3();
+  function exactFaceNormal(ray, box, out) {   // the facing of the visible surface a ray hits on an `exact` box
+    if (!rayHitExact(ray, box.exact, _exactTmp)) return false;
+    out.copy(_exactNormal); return true;
+  }
   function rayHitBox(ray, box, out) {
+    const hit = rayHitBoxShape(ray, box, out);
+    if (!hit || !box.exact) return hit;
+    return rayHitExact(ray, box.exact, out);
+  }
+  function rayHitBoxShape(ray, box, out) {
     const hit = ray.intersectBox(box, out);
     if (!hit || !box.round) return hit;
     const c = box.round, o = ray.origin, d = ray.direction;
@@ -1270,12 +1296,16 @@
     // the sides and the tall end block you; on the slope your feet are always within a step
     // of these, so they never get in the way of running up it
     const along0 = (u) => (along === "x" ? cx : cz) + dir * (u - 0.5) * length;
+    mesh.updateMatrixWorld(true);
     const box = (a0, a1, c0, c1, h) => {
       const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
-      wallBoxes.push(along === "x"
+      const b = along === "x"
         ? new THREE.Box3(new THREE.Vector3(lo, base, c0), new THREE.Vector3(hi, base + h, c1))
-        : new THREE.Box3(new THREE.Vector3(c0, base, lo), new THREE.Vector3(c1, base + h, hi)));
+        : new THREE.Box3(new THREE.Vector3(c0, base, lo), new THREE.Vector3(c1, base + h, hi));
+      b.exact = mesh; b.surf = rampKind;   // shots hit the wedge itself, not these slices (and sound like the ramp's surface)
+      wallBoxes.push(b);
     };
+    { const wb = new THREE.Box3().setFromObject(mesh); wb.exact = mesh; wb.surf = rampKind; rampRayBoxes.push(wb); }
     const across = along === "x" ? cz : cx, half = width / 2, segs = Math.ceil(length);
     for (let i = 0; i < segs; i++) {
       const h = height * (i + 1) / segs;
@@ -1503,6 +1533,7 @@
       crown.position.set(d[1], gy - 0.4 * sc, d[2]); crown.castShadow = true;
       levelGroup.add(crown);
       const box = new THREE.Box3(new THREE.Vector3(d[1] - 0.35 * sc, gy, d[2] - 0.35 * sc), new THREE.Vector3(d[1] + 0.35 * sc, gy + 5 * sc, d[2] + 0.35 * sc));
+      trunk.updateMatrixWorld(true); box.exact = trunk;
       wallBoxes.push(box); bounceBoxes.push(box);
     } else if (kind === "palm") {   // ["palm", x, z, scale]: a potted palm, a slim trunk you can take cover behind
       const sc = d[3] || 1;
@@ -1519,6 +1550,7 @@
         arm.add(frond); levelGroup.add(arm);
       }
       const box = new THREE.Box3(new THREE.Vector3(d[1] - 0.5 * sc, FLOOR_Y, d[2] - 0.5 * sc), new THREE.Vector3(d[1] + 0.5 * sc, FLOOR_Y + 4 * sc, d[2] + 0.5 * sc));
+      pot.updateMatrixWorld(true); trunk.updateMatrixWorld(true); box.exact = [pot, trunk];
       wallBoxes.push(box); bounceBoxes.push(box);
     } else if (kind === "boulder") {   // ["boulder", x, z, size, height of the ground]: something to take cover behind or jump onto
       const sz = d[3] || 2, gy = d[4] === undefined ? FLOOR_Y : d[4];
@@ -1532,6 +1564,7 @@
       const half = sz * 0.58, top = gy + sz * 0.78;
       const box = new THREE.Box3(new THREE.Vector3(d[1] - half, gy, d[2] - half), new THREE.Vector3(d[1] + half, top, d[2] + half));
       box.round = { x: d[1], z: d[2], r: half };   // a round rock is round to walk into and shoot
+      mesh.updateMatrixWorld(true); box.exact = mesh;
       wallBoxes.push(box); bounceBoxes.push(box);
       const proxy = new THREE.Object3D();   // so you can land on top of it (the square inside the circle, so nobody stands on air)
       proxy.userData = { topY: top, halfW: half * 0.72, halfD: half * 0.72, cx: d[1], cz: d[2], wall: true };
@@ -2337,7 +2370,7 @@
     clearScenery();
     levelMats.clear(); waterAnim.length = 0;
     if (!first) clearUtility();   // (smoke and a flash from the last map are gone; the first map comes before they are set up)
-    groundMeshes.length = 0; wallBoxes.length = 0; bounceBoxes.length = 0; ramps.length = 0; jumpPads.length = 0; ladders.length = 0; movers.length = 0; portals.length = 0; boosts.length = 0; gates.length = 0;
+    groundMeshes.length = 0; wallBoxes.length = 0; rampRayBoxes.length = 0; bounceBoxes.length = 0; ramps.length = 0; jumpPads.length = 0; ladders.length = 0; movers.length = 0; portals.length = 0; boosts.length = 0; gates.length = 0;
     currentMap = m;
     CFG.arenaHalfSize = m.half;
     Object.assign(CFG, BASE_PHYS, m.physics || {});   // some maps change gravity or friction
@@ -6872,7 +6905,7 @@
     camera.getWorldPosition(grappleRay.origin);
     camera.getWorldDirection(grappleRay.direction);
     let best = CFG.grappleRange, found = false;
-    for (const list of [wallBoxes, floorBoxes()]) {
+    for (const list of [wallBoxes, rampRayBoxes, floorBoxes()]) {
       for (const box of list) {
         if (!rayHitBox(grappleRay, box, _gHit)) continue;
         const d = _gHit.distanceTo(grappleRay.origin);
@@ -7578,8 +7611,13 @@
       const hit = rayHitBox(raycaster.ray, box, _occPoint);
       if (hit) { const dist = o.distanceTo(hit); if (dist < best) { best = dist; bestBox = box; _occBest.copy(hit); } }
     }
+    for (const box of rampRayBoxes) {   // ramp slopes: the wedge itself
+      const hit = rayHitBox(raycaster.ray, box, _occPoint);
+      if (hit) { const dist = o.distanceTo(hit); if (dist < best) { best = dist; bestBox = box; _occBest.copy(hit); } }
+    }
     if (d.y < 0) { const t = (o.y - 0.25) / -d.y; if (t > 0 && t < best) { best = t; floor = true; } }
     if (floor) _occNormal.set(0, 1, 0);
+    else if (bestBox && bestBox.exact && exactFaceNormal(raycaster.ray, bestBox, _occNormal)) { /* the visible surface's own facing */ }
     else if (bestBox && bestBox.round && _occBest.y < bestBox.max.y - 0.02) _occNormal.set(_occBest.x - bestBox.round.x, 0, _occBest.z - bestBox.round.z).normalize();
     else if (bestBox) boxFaceNormal(bestBox, _occBest, _occNormal);
     const surf = !floor && bestBox && bestBox.surf;
@@ -9220,12 +9258,12 @@
         const cx = ox - d.x * proj, cy = oy - d.y * proj, cz = oz - d.z * proj;
         if (Math.sqrt(cx * cx + cy * cy + cz * cz) < t.userData.hitRadius) { hitDist = Math.max(proj, 0); kind = "target"; hitTarget = t; }
       }
-      for (const list of [wallBoxes, groundBoxes]) {
+      for (const list of [wallBoxes, rampRayBoxes, groundBoxes]) {
         for (const box of list) {
           const p = rayHitBox(_kRay, box, _kTmp);
           if (!p) continue;
           const dist = o.distanceTo(p);
-          if (dist < hitDist) { hitDist = dist; kind = "wall"; _kHit.copy(p); if (box.round && p.y < box.max.y - 0.02) _kNormal.set(p.x - box.round.x, 0, p.z - box.round.z).normalize(); else boxFaceNormal(box, p, _kNormal); }
+          if (dist < hitDist) { hitDist = dist; kind = "wall"; _kHit.copy(p); if (box.exact && exactFaceNormal(_kRay, box, _kNormal)) { /* visible surface */ } else if (box.round && p.y < box.max.y - 0.02) _kNormal.set(p.x - box.round.x, 0, p.z - box.round.z).normalize(); else boxFaceNormal(box, p, _kNormal); }
         }
       }
       if (d.y < 0) {
@@ -11176,7 +11214,7 @@
     _botRay.direction.set(bx - ax, by - ay, bz - az);
     const dist = _botRay.direction.length();
     _botRay.direction.divideScalar(dist || 1);
-    for (const box of wallBoxes) {
+    for (const list of [wallBoxes, rampRayBoxes]) for (const box of list) {
       if (rayHitBox(_botRay, box, _botHit) && _botHit.distanceTo(_botRay.origin) < dist - 0.3) return false;
     }
     return true;

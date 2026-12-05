@@ -1748,7 +1748,7 @@ def debug_site():
         src = fh.read().replace("\r\n", "\n")
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
-            "targets, camera, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, "
+            "targets, camera, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
             "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
@@ -2342,7 +2342,8 @@ def test_round_rocks(browser, base):
           const rim = Math.hypot(p2.x - c.x, p2.z - c.z);
           // a shot skimming near the corner of the square (0.9 of the radius off-centre) meets the circle well inside the square
           const ray = new THREE.Ray(new THREE.Vector3(c.x + 4 * h, y, c.z + 0.9 * h), new THREE.Vector3(-1, 0, 0));
-          const hit = D.rayHitBox(ray, box, new THREE.Vector3());
+          const plain = box.clone(); plain.round = box.round;   // the circle alone (the rock's own mesh has its own check below)
+          const hit = D.rayHitBox(ray, plain, new THREE.Vector3());
           return { moved, rim, h, r: c.r, hitDx: hit ? hit.x - c.x : null, offset: 0.9 * h };
         }""")
         check("a round rock has a round collider", res.get("none") is not True, str(res))
@@ -2350,6 +2351,27 @@ def test_round_rocks(browser, base):
             check("standing at the corner of its bounding square is not blocked", res["moved"] < 0.01, f"moved {res['moved']:.2f}")
             check("a shot skimming the corner meets the circle, not the square", res["hitDx"] is not None and res["hitDx"] < res["h"] * 0.6, f"hit {res['hitDx']}")
             check("walking into the middle of it is stopped at the rim (the rock's radius plus yours)", res["rim"] >= res["r"] + 0.3, f"rim {res['rim']:.2f}")
+        # shots hit what you can see: a palm's slim trunk, and a ramp's real slope
+        res = page.evaluate("""() => {
+          const D = window.__dbg, T = THREE, out = {};
+          const first = (ray) => { let best = null; for (const list of [D.wallBoxes, D.rampRayBoxes]) for (const b of list) { const p = D.rayHitBox(ray, b, new T.Vector3()); if (p && (!best || p.distanceTo(ray.origin) < best.distanceTo(ray.origin))) best = p.clone(); } return best; };
+          D.loadMap("greenhouse");
+          const palm = D.wallBoxes.find((b) => Array.isArray(b.exact));
+          if (palm) { const cx = (palm.min.x + palm.max.x) / 2, cz = (palm.min.z + palm.max.z) / 2;
+            out.palmSide = first(new T.Ray(new T.Vector3(cx - 4, D.FLOOR_Y + 2, cz + 0.45), new T.Vector3(1, 0, 0)));
+            out.palmMid = first(new T.Ray(new T.Vector3(cx - 4, D.FLOOR_Y + 2, cz), new T.Vector3(1, 0, 0)));
+            out.palmSkim = palm.max.z - cz; }
+          D.loadMap("arena");
+          const r = D.ramps[0], mid = D.rampRayBoxes.length;
+          const down = first(new T.Ray(new T.Vector3(r.cx, 10, r.cz), new T.Vector3(0, -1, 0)));
+          out.rampTop = down ? down.y : null; out.rampWant = r.base + r.height / 2; out.rampBoxes = mid;
+          const across = first(new T.Ray(new T.Vector3(r.cx - 5, r.base + 0.5, r.cz), new T.Vector3(1, 0, 0)));
+          out.rampX = across ? across.x - r.cx : null;
+          return out;
+        }""")
+        check("a shot 0.45 m off a palm's centre passes it, and one at its centre does not", res["palmSide"] and res["palmMid"] and res["palmSide"]["x"] > res["palmMid"]["x"] + 5, str(res))
+        check("a shot straight down onto the middle of a ramp stops at the slope", res["rampTop"] is not None and abs(res["rampTop"] - res["rampWant"]) < 0.05, f"{res['rampTop']} want {res['rampWant']}")
+        check("a shot across the low part of a ramp is stopped by the wedge itself", res["rampX"] is not None and -2.2 < res["rampX"] < -1.9, f"{res['rampX']}")
         check("the round rock checks run without errors", not errors, "; ".join(errors[:2]))
         page.close()
     finally:
