@@ -22,6 +22,7 @@
     position: absolute; inset: 0; background: rgba(0,0,0,0.78);
     display: flex; align-items: safe center; justify-content: center; z-index: 30; overflow-y: auto;
   }
+  #credit { position: fixed; right: 14px; bottom: 10px; font: 600 11px var(--font-display); letter-spacing: 3px; color: var(--text-4); pointer-events: none; user-select: none; }
   #instructions {
     color: var(--white); text-align: center; max-width: 660px; padding: 22px 30px; margin: 20px;
     background: rgba(20,20,25,0.94); border-radius: 10px; border: 1px solid var(--line-2);
