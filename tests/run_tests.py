@@ -15,6 +15,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -747,24 +748,24 @@ def test_play_setup(browser, base):
     page.click("#mp-leave-btn")
     page.wait_for_timeout(200)
     # gun game: the label shows your level and the gun in your hand is the first of the ladder
-    # (pick the DMR first: a tier-5 gun can never open a ten-gun ladder, so seeing it would mean the gun game did not take over)
+    # (pick the DMR first: the ladder is rolled in a looser order, so we only check the gun in hand is a gun game gun and not the DMR we picked)
     pick_gun(page, "dmr")
     start_practice(page, mode="gungame", bots=2)
     page.wait_for_timeout(300)
     page.click("#mp-play-btn")
     step(page, 60)
     gg_label = page.inner_text("#mp-timer-mode").lower()
-    check("gun game shows your level in the timer", "gun game" in gg_label and "0 / 11 guns" in gg_label, gg_label)
+    pool = int(re.match(r"(\d+) on", page.evaluate("document.getElementById('ps-gg-note').textContent")).group(1))   # (the default pool: every gun but the launcher and RPG)
+    check("gun game shows your level in the timer", "gun game" in gg_label and f"0 / {pool + 1} guns" in gg_label, gg_label)
     page.evaluate("__unlock()")
     step(page, 3)
     check("in a gun game the loadout buttons and attachments are locked", page.evaluate("document.querySelectorAll('#loadout button:not([disabled])').length === 0 && document.getElementById('attach-open').disabled"))
     hot = page.eval_on_selector_all("#hotbar .slot", "els => els.map(e => e.textContent)")
-    # the ladder is rolled fresh each game (10 of the pool), easiest tier first: an SMG, dual SMGs or the machine pistol, or a tier-2 rifle,
-    # or (about 1 game in 300, when none of those six was rolled) a tier-3 gun. Ten from the pool always include a tier-3-or-easier gun.
-    # The exact "first rung in hand" check is in test_gungame_ladder, which can read the ladder.
-    openers = ("SMG", "DUAL SMG", "MACHINE PISTOL", "RIFLE", "AK", "BURST", "LMG", "MINIGUN", "SHOTGUN")
-    check("and the gun in your hand is one of the easiest guns (the ladder's first), not the DMR you picked",
-          any(any(o in h.upper() for o in openers) for h in hot) and not any("DMR" in h.upper() for h in hot), " | ".join(hot))
+    # the ladder is rolled fresh each game with a loose order (a gun can land about two tiers from its place), so the first gun can be a
+    # fairly hard one: here we only check it is a gun game gun and not the DMR we picked. The exact "first rung in hand" check is in
+    # test_gungame_ladder, which can read the ladder.
+    check("and the gun in your hand is a gun game gun, not the DMR you picked",
+          len(hot) > 0 and not any("DMR" in h.upper() for h in hot) and not any("LAUNCHER" in h.upper() or "RPG" in h.upper() for h in hot), " | ".join(hot))
     page.click("#mp-leave-btn")
     page.wait_for_timeout(200)
     page.click("#mp-card-host")
@@ -1747,7 +1748,7 @@ def debug_site():
     with open(path, encoding="utf-8", newline="") as fh:
         src = fh.read().replace("\r\n", "\n")
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
-            "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
+            "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, GG_TIER, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
             "targets, camera, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
             "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
@@ -2001,7 +2002,7 @@ def test_gungame_bot_knife(browser, base):
             if page.evaluate("window.__dbg.net.phase") == "results": break
         res = page.evaluate("[window.__dbg.net.phase, window.__dbg.net.players.get('you').alive]")
         check("and it runs up and stabs to win the round", res[0] == "results" and res[1] is False, str(res))
-        check("the winning knife kill counts as the 11th gun (11 / 11)", page.evaluate("[...window.__dbg.net.players.values()].find((p) => p.bot).gg") == 11)
+        check("the winning knife kill counts as the last level (every gun, then the knife)", page.evaluate("[...window.__dbg.net.players.values()].find((p) => p.bot).gg === window.__dbg.ggOrder().length + 1"))
         check("the bot knife runs without errors", not errors, "; ".join(errors[:2]))
         page.close()
     finally:
@@ -2019,9 +2020,12 @@ def test_gungame_ladder(browser, base):
           for (let i = 0; i < 40; i++) ladders.push(D.makeGgLadder());
           const all = [].concat(...ladders);
           return { lens: [...new Set(ladders.map((l) => l.length))], blast: all.filter((g) => g === "launcher" || g === "rpg").length, dup: ladders.some((l) => new Set(l).size !== l.length),
-                   distinct: new Set(ladders.map((l) => l.join(","))).size, bad: all.filter((g) => !D.GUNS.includes(g)).length, pool: D.ggDefaultPool().length, gunsAll: D.GUNS.length };
+                   distinct: new Set(ladders.map((l) => l.join(","))).size,
+                   loose: ladders.some((l) => l.some((g, i) => i > 0 && D.GG_TIER[g] < D.GG_TIER[l[i - 1]])),   // a lower-tier gun after a higher-tier one
+                   hardFirst: ladders.some((l) => D.GG_TIER[l[0]] >= 3), bad: all.filter((g) => !D.GUNS.includes(g)).length, pool: D.ggDefaultPool().length, gunsAll: D.GUNS.length };
         }""")
-        check("a ladder has ten different guns, none of them the launcher or RPG by default", f["lens"] == [10] and f["blast"] == 0 and not f["dup"] and f["bad"] == 0, str(f))
+        check("a ladder has every gun in the pool once, none of them the launcher or RPG by default", f["lens"] == [f["pool"]] and f["blast"] == 0 and not f["dup"] and f["bad"] == 0, str(f))
+        check("the order is loose: some ladder has an easier gun after a harder one", f["loose"], str(f["loose"]))
         check("every game rolls a different ladder", f["distinct"] >= 30, str(f["distinct"]))
         check("the default pool is every gun but the launcher and RPG", f["pool"] == f["gunsAll"] - 2, str(f["pool"]))
         # the setup window: icons to switch guns on and off
@@ -2055,7 +2059,7 @@ def test_gungame_ladder(browser, base):
           const D = window.__dbg, me = D.net.players.get('you');
           return { ggp: D.net.ggp.split(';')[0], ladder: D.ggOrder(), len: D.ggOrder().length, held: D.WEAPON_ORDER[me.g] };
         }""")
-        check("the round's setup string starts with the ladder, and the game uses it", g["ggp"] == "L:" + ",".join(g["ladder"]) and g["len"] == 10, str(g))
+        check("the round's setup string starts with the ladder, and the game uses it", g["ggp"] == "L:" + ",".join(g["ladder"]) and g["len"] == len(g["ladder"]) and g["len"] > 10, str(g))
         check("you start on the first gun of the ladder", g["held"] == g["ladder"][0], g["held"])
         check("the ladder runs without errors", not errors, "; ".join(errors[:2]))
         page.close()

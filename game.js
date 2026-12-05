@@ -9383,10 +9383,9 @@
     bow: { body: 80, head: 100 },   // two body hits or one to the head, but only after a full draw
   };
   const KNIFE_SWING_DMG = 100, KNIFE_THROW_DMG = 55, KNIFE_THROW_HEAD_DMG = 100;   // a thrown knife is like the Deagle: two body hits, or one to the head
-  // Gun game: a ladder of guns (up to GG_RUNGS), then the knife as the last level. The host rolls a new ladder every game from the guns
+  // Gun game: a ladder of every selected gun, then the knife as the last level. The host rolls a new ladder every game from the guns
   // switched on in the setup window (all but the launcher and RPG by default), the easiest tiers first, and sends it with the attachment setup.
   const GG_DEFAULT = ["smg", "ar", "ak", "burst", "lmg", "shotgun", "dmr", "crossbow", "pistol", "rifle"];   // (the ladder before the first one is rolled)
-  const GG_RUNGS = 10;
   const GG_TIER = { smg: 1, mpistol: 1, dual: 1, ar: 2, ak: 2, burst: 2, lmg: 3, minigun: 3, combat: 3, shotgun: 3, sawed: 3, revolver: 4, pistol: 4, bow: 5, crossbow: 5, dmr: 5, launcher: 5, rpg: 5, railgun: 6, rifle: 6 };
   const GG_POOL_KEY = SAVE.ggPool;
   const ggDefaultPool = () => GUNS.filter((id) => id !== "launcher" && id !== "rpg");
@@ -9401,7 +9400,8 @@
   function makeGgLadder() {
     const bag = ggPool.filter((id) => GUNS.includes(id));
     for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
-    return bag.slice(0, GG_RUNGS).map((id) => ({ id, k: (GG_TIER[id] || 3) + Math.random() * 0.9 })).sort((a, b) => a.k - b.k).map((x) => x.id);
+    return bag.map((id) => ({ id, k: (GG_TIER[id] || 3) + Math.random() * 2.2 }))   // (a gun can land about two tiers from its place)
+      .sort((a, b) => a.k - b.k).map((x) => x.id);
   }
   let ggLadderKey = "", ggLadderVal = GG_DEFAULT;
   function ggOrder() {   // this game's ladder, from the host's string
@@ -9409,7 +9409,7 @@
     if (gp !== ggLadderKey) {
       ggLadderKey = gp;
       const m = /(?:^|;)L:([a-z,]*)/.exec(gp), ids = m ? m[1].split(",").filter((id) => GUNS.includes(id)) : [];
-      ggLadderVal = ids.length ? ids.slice(0, 12) : GG_DEFAULT;
+      ggLadderVal = ids.length ? ids.slice(0, GUNS.length) : GG_DEFAULT;
     }
     return ggLadderVal;
   }
@@ -10318,7 +10318,7 @@
     net.phase = m.phase;
     net.left = m.left; net.leftRecv = nowMs();
     net.cd = Math.max(0, Math.min(Number(m.cd) || 0, 10)); net.cdRecv = nowMs();
-    net.ggp = typeof m.gp === "string" ? m.gp.slice(0, 2000) : "";
+    net.ggp = typeof m.gp === "string" ? m.gp.slice(0, 4000) : "";
     net.resultsLeft = m.rl || 0;
     if (m.targets) {
       m.targets.forEach((d, i) => { if (targets[i]) { applyTargetData(targets[i], d); targets[i].userData.respawnTimer = 1.1; } });
@@ -12062,7 +12062,7 @@
       });
       grid.appendChild(b);
     }
-    document.getElementById("ps-gg-note").textContent = ggPool.length + " on: each game picks " + Math.min(GG_RUNGS, ggPool.length) + " of them at random, the easiest first, then the knife.";
+    document.getElementById("ps-gg-note").textContent = ggPool.length + " on: each game uses all of them, roughly easiest first, then the knife.";
   }
   document.getElementById("ps-gg-all").addEventListener("click", () => { ggPool = GUNS.slice(); saveGgPool(); renderGgPanel(); });
   document.getElementById("ps-gg-default").addEventListener("click", () => { ggPool = ggDefaultPool(); saveGgPool(); renderGgPanel(); });
