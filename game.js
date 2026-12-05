@@ -4463,7 +4463,7 @@
       restPos: new THREE.Vector3(0.2, -0.22, -0.42), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),   // the bead over the rib
       canADS: true, scope: false, adsZoom: 0.88, fireRate: 0.22, auto: false, isMelee: false, usesAmmo: true,   // both barrels can go one after the other
-      magSize: 2, ammoLabel: "SHELLS", pellets: 10, spread: 0.1, spreadAds: 0.085, bloom: 0, bloomMax: 0, bloomRecover: 0,
+      magSize: 2, ammoLabel: "SHELLS", pellets: 12, spread: 0.13, spreadAds: 0.11, bloom: 0, bloomMax: 0, bloomRecover: 0,
       range: 45, scoreScale: 0.5, recoil: 1.7, kick: 1.3, flashScale: 1.5, brake: false, smoke: 1.3,
       action: "none", ejectOnShot: false, casing: "shell",
       muzzle: new THREE.Vector3(0, 0.02, -0.355), eject: new THREE.Vector3(0.03, 0.02, 0.02),
@@ -4477,7 +4477,7 @@
       restPos: new THREE.Vector3(0.26, -0.27, -0.55), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       adsPos: new THREE.Vector3(0.0, -0.057, -0.34), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.85, fireRate: 0.32, auto: false, isMelee: false, usesAmmo: true,
-      magSize: 8, ammoLabel: "SHELLS", pellets: 8, spread: 0.075, spreadAds: 0.06, bloom: 0, bloomMax: 0, bloomRecover: 0,
+      magSize: 8, ammoLabel: "SHELLS", pellets: 8, spread: 0.045, spreadAds: 0.035, bloom: 0, bloomMax: 0, bloomRecover: 0,
       range: 60, scoreScale: 0.5, recoil: 0.9, kick: 0.7, flashScale: 1.1, brake: false, smoke: 1.0,
       action: "none", ejectOnShot: true, casing: "shell",
       muzzle: new THREE.Vector3(0, 0.022, -0.66), eject: new THREE.Vector3(0.04, 0.02, 0.02),
@@ -9402,8 +9402,8 @@
     dual: { body: 14, head: 21, near: 10, far: 30, farMult: 0.5 },
     railgun: { body: 90, head: 100 },   // two body hits or one head hit; it goes through up to three
     minigun: { body: 11, head: 16, near: 15, far: 45, farMult: 0.6 },
-    sawed: { pellet: 13, headMult: 1.4, near: 5, far: 20, farMult: 0.1, pellets: 10 },   // ten pellets: a kill from the hip at close range, nothing at range
-    combat: { pellet: 7, headMult: 1.5, near: 7, far: 34, farMult: 0.25, pellets: 8 },   // weaker than the pump, but one pull after another
+    sawed: { pellet: 13, headMult: 1.4, near: 5, far: 16, farMult: 0.05, pellets: 12 },   // twelve pellets, a wide spread: a kill from the hip at close range, nothing at range
+    combat: { pellet: 7, headMult: 1.5, near: 10, far: 42, farMult: 0.25, pellets: 8 },   // weaker than the pump, but precise and one pull after another
     mpistol: { body: 14, head: 20, near: 8, far: 25, farMult: 0.5 },
     bow: { body: 80, head: 100 },   // two body hits or one to the head, but only after a full draw
   };
