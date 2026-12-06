@@ -2243,7 +2243,7 @@ def test_dev_tools(browser, base):
     page.keyboard.press("Backslash")
     page.wait_for_timeout(150)
     check("without ?dev the backslash key opens nothing", not page.is_visible("#dev-popup"))
-    check("the start screen credits cubicobelus", page.is_visible("#credit") and page.inner_text("#credit") == "A GAME BY CUBICOBELUS", page.inner_text("#credit"))
+    check("the start screen credits cubicobelus (shown on big enough screens)", page.text_content("#credit") == "A GAME BY CUBICOBELUS", page.text_content("#credit"))
     page.close()
 
 

@@ -5336,7 +5336,8 @@
   const blocker = document.getElementById("blocker");
   const startBtn = document.getElementById("start-btn");
   // phones and tablets can't pointer-lock or use WASD; say so instead of failing silently
-  if (!matchMedia("(any-pointer: fine)").matches) document.getElementById("touch-note").hidden = false;
+  const TOUCH_ONLY = !matchMedia("(any-pointer: fine)").matches;
+  if (TOUCH_ONLY) document.getElementById("touch-note").hidden = false;
   const settingsPanel = document.getElementById("settings");
   const hud = document.getElementById("hud");
   const domEl = renderer.domElement;
@@ -13957,7 +13958,7 @@
     firstRun = false;
   }
   let firstRun = FIRST_VISIT;
-  if (FIRST_VISIT) setTimeout(() => { tutOffered = true; startTutorial("basics", true); showScreen("tutstart"); }, 0);   // (once the rest of the game is set up)
+  if (FIRST_VISIT && !TOUCH_ONLY) setTimeout(() => { tutOffered = true; startTutorial("basics", true); showScreen("tutstart"); }, 0);   // (once the rest of the game is set up). A phone gets the menu instead, where the keyboard-and-mouse note is
   tutStartEl.addEventListener("click", (e) => { e.stopPropagation(); endFirstRun(); requestPlay(); });
   window.addEventListener("keydown", (e) => {
     if (tutStartEl.hidden || e.code !== "Escape") return;
