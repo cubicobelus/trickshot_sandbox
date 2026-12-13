@@ -326,14 +326,14 @@ def test_controls(browser, base):
     slot("jump", 0).click()
     page.keyboard.press("KeyG")
     check("a key moves between actions instead of doing two things",
-          slot("jump", 0).inner_text() == "G" and slot("reload", 0).inner_text() == "–", slot("reload", 0).inner_text())
+          slot("jump", 0).inner_text() == "G" and slot("reload", 0).inner_text() == "â€“", slot("reload", 0).inner_text())
     slot("reload", 0).click()
     page.keyboard.press("Enter")
     check("keys the menus need can't be bound", slot("reload", 0).inner_text() != "Enter" and "can't be used" in page.inner_text("#bind-note"))
     page.keyboard.press("KeyT")
     slot("fire", 1).click()
     page.mouse.click(640, 780, button="right")
-    check("a mouse button can be bound too (taken from Aim)", slot("fire", 1).inner_text() == "Right Mouse" and slot("aim", 0).inner_text() == "–")
+    check("a mouse button can be bound too (taken from Aim)", slot("fire", 1).inner_text() == "Right Mouse" and slot("aim", 0).inner_text() == "â€“")
     page.reload()
     page.wait_for_timeout(900)
     click_tab(page, "controls")
@@ -446,6 +446,39 @@ def test_erase(browser, base):
           not any(k in left for k in ("tsb-stats", "tsb-achievements")) and page.input_value("#vol-move") == "1", str(left))   # (the game rewrites its settings key on load, with defaults)
     check("no errors in the erase test", not errors, "; ".join(errors[:3]))
     page.close()
+
+
+def test_no_multiplayer(browser, base):
+    """With MULTIPLAYER_ENABLED = false (the README's way to switch it off): no Versus tab, no PeerJS download, an invite link is ignored, and single player plays."""
+    tmp = tempfile.mkdtemp(prefix="tsb-nomp-")
+    server = None
+    try:
+        for f in ("index.html", "style.css", "game.js", "sounds.js"):
+            shutil.copy(os.path.join(ROOT, f), tmp)
+        shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(tmp, "lib"))
+        path = os.path.join(tmp, "game.js")
+        with open(path, encoding="utf-8", newline="") as fh:
+            src = fh.read()
+        check("the switch is in game.js as the README says", "const MULTIPLAYER_ENABLED = true;" in src)
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(src.replace("const MULTIPLAYER_ENABLED = true;", "const MULTIPLAYER_ENABLED = false;", 1))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=tmp))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        page, errors = open_page(browser, f"http://127.0.0.1:{server.server_address[1]}/index.html?room=ABCDE", 800, 450)
+        page.wait_for_timeout(500)
+        check("no Solo and Versus tabs", page.is_hidden("#mode-tabs"))
+        check("an invite link does not open the Versus panel", page.is_hidden("#panel-mp") and page.is_visible("#start-btn"))
+        page.click("#start-btn")
+        step(page, 60)
+        check("single player starts and plays", page.evaluate("!!document.pointerLockElement") and not page.is_visible("#start-btn"))
+        page.evaluate("__unlock()")
+        step(page, 5)
+        check("PeerJS is never loaded", page.evaluate("!document.querySelector('script[src*=peerjs]') && typeof window.Peer === 'undefined'"))
+        check("no errors with multiplayer off", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        if server: server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def start_practice(page, mode=None, map_id=None, bots=None, level=None, limit=None):
@@ -642,6 +675,18 @@ def test_access_and_backup(browser, base):
     name = page.evaluate("localStorage.getItem('tsb-name')")
     kept_old = page.evaluate("localStorage.getItem('tsb-settings')")
     check("a good backup replaces the saved data", shown and name == "Tester" and kept_old is None or (shown and name == "Tester"), f"{shown} {name}")
+    # round trip: the file Export wrote (format v 1) imports back to exactly the saved data it was made from
+    if not page.is_visible("#data-import-file"):   # (applying a backup reloads the page, which closes Settings)
+        click_tab(page, "other")
+    page.set_input_files("#data-import-file", {"name": "mine.json", "mimeType": "application/json", "buffer": json.dumps(doc).encode()})
+    page.wait_for_timeout(200)
+    back_shown, note = page.is_visible("#data-import-apply"), page.inner_text("#data-import-note")
+    if back_shown:
+        page.click("#data-import-apply")
+        page.wait_for_timeout(500)
+    back = page.evaluate("(ks) => Object.fromEntries(ks.map((k) => [k, localStorage.getItem(k)]))", list(keys.keys()))
+    differ = [k for k in keys if back.get(k) != keys[k]]
+    check("an exported backup imports back to the same saved data", doc.get("v") == 1 and back_shown and not differ, f"v {doc.get('v')}, shown {back_shown}, differ {differ[:4]}, note {note!r}")
     # an old save (no number) is upgraded in place; a newer one is left alone
     stats = json.dumps({"since": "2026-01-01", "kinds": {}, "guns": {}, "tricks": {}})
     page.evaluate("(st) => { localStorage.removeItem('tsb-schema'); localStorage.setItem('tsb-stats', st); }", stats)
@@ -2766,9 +2811,9 @@ def test_flash_feedback(browser, base):
 
 # the tests, in the order they run; a name is the function name without "test_"
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
-QUICK = ["grapple", "first_visit", "erase", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
+QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
