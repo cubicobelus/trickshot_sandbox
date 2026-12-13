@@ -9740,7 +9740,7 @@
       P(B(0.065, 0.085, 0.85), dark, 0, 0, -0.35); P(B(0.028, 0.028, 0.3), steel, 0, 0.005, -0.95);
       P(B(0.03, 0.14, 0.05), steel, 0, -0.12, -0.15); P(B(0.05, 0.08, 0.22), dark, 0, 0, 0.25);
     } else if (id === "burst") {     // burst rifle: like the rifle, with a straight magazine
-      P(B(0.065, 0.085, 0.7), dark, 0, 0, -0.3); P(B(0.025, 0.025, 0.25), steel, 0, 0.005, -0.75);
+      P(B(0.065, 0.085, 0.7), dark, 0, 0, -0.3); g.userData.barrel = P(B(0.025, 0.025, 0.25), steel, 0, 0.005, -0.75);   // (a short barrel hides it)
       P(B(0.03, 0.2, 0.05), steel, 0, -0.14, -0.2); P(B(0.05, 0.07, 0.2), dark, 0, 0, 0.15);
     } else if (id === "lmg") {       // LMG: thick, a big box magazine and a long barrel
       P(B(0.075, 0.1, 0.75), dark, 0, 0, -0.3); P(B(0.03, 0.03, 0.3), steel, 0, 0.005, -0.85);
@@ -9756,7 +9756,7 @@
       P(B(0.02, 0.02, 0.5), steel, 0, 0.05, -0.3); P(B(0.05, 0.09, 0.2), dark, 0, 0, 0.3);
     } else if (id === "ak") {        // AK: wooden furniture and a curved magazine
       P(B(0.065, 0.085, 0.75), dark, 0, 0, -0.3); P(B(0.07, 0.07, 0.28), wood, 0, 0, -0.62);
-      P(B(0.03, 0.22, 0.05), steel, 0, -0.15, -0.15, 0.35); P(B(0.05, 0.1, 0.25), wood, 0, -0.02, 0.2);
+      g.userData.mag = P(B(0.03, 0.22, 0.05), steel, 0, -0.15, -0.15, 0.35); P(B(0.05, 0.1, 0.25), wood, 0, -0.02, 0.2);   // (a drum hides the magazine)
     } else if (id === "shotgun") {   // shotgun: fat barrel and a pump
       P(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 10), steel, 0, 0.02, -0.5, HP);
       P(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 10), dark, 0, -0.03, -0.4, HP);
@@ -9791,6 +9791,17 @@
       const r = (AV_HAND_HOLD[id] || AV_HAND_HOLD.default).r;
       P(B(0.04, 0.11, 0.05), dark, 0, -0.085, r[2] + 0.01, 0.3);
     }
+    // Parts of one material that attachments never touch are merged into one mesh (the merged shape is shared by every avatar),
+    // so a held gun is one to three draw calls instead of three to six. A skin still repaints by role: one role, one mesh.
+    const own = new Set([g.userData.scope, g.userData.stock, g.userData.mag, g.userData.barrel]), byMat = new Map();
+    for (const c of g.children) if (c.userData.role && !own.has(c)) { const l = byMat.get(c.material) || []; l.push(c); byMat.set(c.material, l); }
+    for (const [mat, list] of byMat) {
+      if (list.length < 2) continue;
+      const key = id + "|" + list[0].userData.role;
+      const geo = AV_GUN_MERGED.get(key) || AV_GUN_MERGED.set(key, mergeParts(list)).get(key);
+      for (const c of list) g.remove(c);
+      const m = new THREE.Mesh(geo, mat); m.userData.role = list[0].userData.role; g.add(m);
+    }
     for (const c of g.children) if (c !== g.userData.scope) { c.updateMatrix(); c.matrixAutoUpdate = false; }   // (the parts never move on their own; the scope is resized by attachments)
     g.position.set(0.24, -0.25, -0.1);
     g.visible = false;
@@ -9801,7 +9812,22 @@
   function skipWhileHidden(g) {
     g.updateMatrixWorld = function (force) { if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force); };
   }
-  const AV_GUN_GEO = new Map(), AV_GRIP = new Set(["rifle", "ar", "smg", "dmr", "burst", "lmg", "ak", "launcher", "railgun", "crossbow", "combat"]);
+  function mergeParts(list) {   // meshes in one group into one geometry, in the group's space
+    const geos = list.map((c) => { c.updateMatrix(); const g = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone(); return g.applyMatrix4(c.matrix); });
+    let n = 0; for (const g of geos) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+    let o = 0;
+    for (const g of geos) {
+      pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+      o += g.attributes.position.count; g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.BufferAttribute(pos, 3)); out.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    out.computeBoundingSphere();
+    return out;
+  }
+  const AV_GUN_MERGED = new Map(), AV_GUN_GEO = new Map(), AV_GRIP =new Set(["rifle", "ar", "smg", "dmr", "burst", "lmg", "ak", "launcher", "railgun", "crossbow", "combat"]);
 
   // the rope and spear of another player's grapple, made when they first use it
   function ensureRope(p) {
@@ -10016,7 +10042,7 @@
       if (g && g.userData.atGroup) { g.remove(g.userData.atGroup); g.userData.atGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); g.userData.atGroup = null; }
       if (g) applyGunSkin(g, "");
     }
-    ud.guns.ak.children[2].visible = true; ud.guns.burst.children[1].visible = true;   // (the stick magazine and the barrel: hidden by a drum and a short barrel)
+    ud.guns.ak.userData.mag.visible = true; ud.guns.burst.userData.barrel.visible = true;   // (the stick magazine and the barrel: hidden by a drum and a short barrel)
     if (ud.guns.rifle.userData.scope) ud.guns.rifle.userData.scope.visible = false;
     if (ud.guns.rifle.userData.stock) ud.guns.rifle.userData.stock.visible = true;
     if (!p.at) return;
@@ -10033,8 +10059,8 @@
       target.userData.scope.scale.set(hi ? 1.2 : 0.85, hi ? 1.45 : 0.7, hi ? 1.2 : 0.85);   // the low-zoom scope is short and slim, the high-zoom one long and wide
     }
     if (gun === "rifle" && target.userData.stock) target.userData.stock.visible = !ids.includes("stock-light");
-    if (gun === "ak" && ids.includes("akdrum")) target.children[2].visible = false;
-    if (gun === "burst" && ids.includes("shortbar")) target.children[1].visible = false;
+    if (gun === "ak" && ids.includes("akdrum")) target.userData.mag.visible = false;
+    if (gun === "burst" && ids.includes("shortbar")) target.userData.barrel.visible = false;
     target.userData.atGroup = attachParts(ids, mount);
     const mp = magParts(ids, mount);
     if (mp) target.userData.atGroup.add(mp);
