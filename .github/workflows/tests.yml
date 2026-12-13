@@ -10,7 +10,7 @@ on:
 jobs:
   quick:
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # (the runner draws in software: the quick set takes about 35 minutes there)
+    timeout-minutes: 90   # (the runner draws in software: the quick set takes 25 to 50 minutes there, so 60 left too little room)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
