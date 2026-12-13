@@ -142,7 +142,23 @@ To switch multiplayer off completely, set `MULTIPLAYER_ENABLED` to `false` in `g
 **Browsers:** built and tested in Chrome and Edge, and the test suite also passes in Firefox. Safari's engine (WebKit) runs it in the tests too, but Safari itself and sound there have not been tried. Keyboard lock (so Ctrl+W can't close the tab) is Chrome and Edge only; everything else works without it, and the game keeps running silently if a browser refuses sound.
 
 **Running it:** open `index.html` in a browser to play your local copy and refresh after editing. Tuning knobs (movement,
-scoring, accuracy, the grapple) are in the `CFG` object at the top of `game.js`.
+scoring, accuracy, the grapple) are in the `CFG` object at the top of `game.js`. Add `?dev` to the address and press `\`
+for the dev tools window (unlock all attachments, +100 hits, a one-bot practice match, and more).
+
+**Finding your way in `game.js`** (one file, about 15,000 lines, no build step; search for these names):
+
+- Settings and saves: `CFG` and `SETTINGS` at the top, every saved key in the `SAVE` list (`// ---- SAVE KEYS`)
+- Maps: `MAPS` and `MAP_ORDER` (the layouts), `loadMap` (builds one), with jump pads, portals, launch strips, lifts and ladders beside it
+- Targets: `targets` and `scoreHit`; scoring and trick multipliers: `computeMultipliers`
+- Guns: `WEAPONS` (first-person models and handling), `ATTACHMENTS`, `GUN_SKINS`; damage in rooms: `DAMAGE`
+- Movement: the PLAYER section (sliding, wall bounces, the grapple, ladders)
+- Multiplayer: the MULTIPLAYER section, `hostHandle` (the host's checks) and `applyEvent` (what every screen does with a message)
+- Bots: `BOT_LEVELS`, `botFire` and the nav code (`navBuild`, `navPath`); other players' bodies and guns: `makeAvatar`
+- Achievements, Score Attack, Training (the tutorial) and replays each have their own section, in that order, before the MAIN LOOP (`animate`)
+
+**Saved data:** every key starts with `tsb-` and lives in the `SAVE` list; players' browsers hold these names, so never rename
+one. A backup file (Settings > Gameplay > Export my data) is format `v: 1`, and import refuses any other number. When a saved
+value changes shape, bump `SAVE_SCHEMA` and add a step to `SAVE_MIGRATIONS` (never edit an old one).
 
 **Tests:** they drive the real page in a headless browser and check the loadouts, weapon switching, the trickshot
 list, settings, controls, the grapple, the tutorial, a full Score Attack run, every map (that every jump pad, spawn, flag base,
@@ -151,12 +167,16 @@ ladder and portal stands in the open and can be reached), and every sound in the
 ```
 pip install playwright
 python -m playwright install chromium
-python tests/run_tests.py                  # everything (about half an hour)
-python tests/run_tests.py --quick          # the fast set, about 5 minutes
+python tests/run_tests.py                  # everything (30 to 90 minutes)
+python tests/run_tests.py --quick          # the fast set: about 5 minutes on a desktop with a GPU, 25 to 50 in CI
 python tests/run_tests.py --only bots,maps # just these (see --list)
+python tests/run_tests.py --quick --browser firefox   # another engine (python -m playwright install firefox webkit)
 ```
 
 `--small` (also set by `--quick`) draws the test pages smaller, which is much faster; `TSB_VIEW=800x450` does the same.
+On a machine without a GPU every frame is drawn in software, so a long quiet stretch is normal, not a hang; the summary line
+at the end is what counts. The runner uses an installed Edge or Chrome if it finds one (`TSB_BROWSER=msedge` or `chrome` picks
+one), else Playwright's own Chromium; `TSB_ENGINE=firefox` or `webkit` is the same as `--browser`.
 
 To add a test, write a `test_<name>(browser, base)` function in `tests/run_tests.py` and add it to `TESTS`. To include it
 in the fast set (which CI runs on every push), also add its name to `QUICK`. The runner stops at once if a `test_` function is missing
