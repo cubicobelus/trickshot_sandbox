@@ -1733,15 +1733,23 @@ def test_crossbow(browser, base):
         start_practice(page, mode="range")
         page.click("#mp-play-btn")
         step(page, 90)
+        # Aim from where the camera really is (it settles at the player's eye height a frame after being placed) at the middle of
+        # the body (it lands 0.65 to 0.8 m up). Hip fire spreads about 15 cm at 25 m: aimed at the chest from a camera 10 cm higher
+        # than the old code assumed, about 1 bolt in 6 grazed the head sphere and killed outright (the CI flake "hp 0, not 45").
+        aim = """([id, h]) => {
+          const d = window.__dbg, b = d.net.players.get(id), c = d.camera.getWorldPosition(new (d.camera.position.constructor)());
+          const dx = (b.x - 0.17) - c.x, dy = (b.y + h) - c.y, dz = b.z - c.z;   // (0.17 left: the bolt leaves the muzzle, right of the eye, and lands that far right at 25 m)
+          d.yawObject.rotation.y = Math.atan2(-dx, -dz); d.pitchObject.rotation.x = Math.atan2(dy, Math.hypot(dx, dz));
+        }"""
         bot = page.evaluate("""() => {
           const d = window.__dbg, b = [...d.net.players.values()].find((p) => p.bot && p.alive);
           d.yawObject.position.set(b.x, b.y + 1.6, b.z + 25);
-          const dx = b.x - d.yawObject.position.x, dy = (b.y + 1.2) - d.yawObject.position.y, dz = b.z - d.yawObject.position.z;
-          d.yawObject.rotation.y = Math.atan2(-dx, -dz); d.pitchObject.rotation.x = Math.atan2(dy, Math.hypot(dx, dz));
           return b.id;
         }""")
         hits_before = page.evaluate("((window.__dbg.stats.guns.crossbow || {}).hits || 0)")
         step(page, 3)
+        page.evaluate(aim, [bot, 0.85])
+        step(page, 1)
         page.dispatch_event("body > canvas", "mousedown", {"button": 0})
         step(page, 2)
         page.dispatch_event("body > canvas", "mouseup", {"button": 0})
@@ -1750,12 +1758,8 @@ def test_crossbow(browser, base):
         check("a bolt to the body takes 55 (the host believes the hit)", hp == 45, f"hp {hp}")
         bhits = page.evaluate("((window.__dbg.stats.guns.crossbow || {}).hits || 0)")
         check("a hit on a bot counts toward the gun's unlocks", bhits == hits_before + 1, f"{hits_before} -> {bhits} hits")
-        step(page, 200)   # reloaded; aim at the head this time (a little high: the bolt drops about 20 cm over 25 m)
-        page.evaluate("""(id) => {
-          const d = window.__dbg, b = d.net.players.get(id);
-          const dx = b.x - d.yawObject.position.x, dy = (b.y + 1.75) - d.yawObject.position.y, dz = b.z - d.yawObject.position.z;
-          d.yawObject.rotation.y = Math.atan2(-dx, -dz); d.pitchObject.rotation.x = Math.atan2(dy, Math.hypot(dx, dz));
-        }""", bot)
+        step(page, 200)   # reloaded; aim at the head this time (a little above its middle, 1.62 m: the bolt drops about 12 cm over 25 m)
+        page.evaluate(aim, [bot, 1.75])
         step(page, 3)
         page.dispatch_event("body > canvas", "mousedown", {"button": 0})
         step(page, 2)
