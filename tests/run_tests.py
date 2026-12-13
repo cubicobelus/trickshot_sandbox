@@ -1777,7 +1777,9 @@ def test_crossbow(browser, base):
           const d = window.__dbg, bot = [...d.net.players.values()].find((p) => p.bot), me = d.net.players.get('you');
           bot.ai.gun = 'crossbow'; bot.g = d.WEAPON_ORDER.indexOf('crossbow'); bot.ai.ammo = 1; bot.ai.reloadT = 0; bot.ai.fireT = 0;
           bot.x = me.x; bot.z = me.z - 18; bot.y = me.y;
-          d.net.cd = 0; me.protectUntil = 0; bot.protectUntil = 0; bot.ai.errK = 0.05;   // (a bot that aims true, so a missed shot is not what this checks)
+          d.net.cd = 0; me.protectUntil = 0; bot.protectUntil = 0;
+          bot.ai.lvl = Object.assign({}, bot.ai.lvl, { err: 0.05, lag: 0 });   // (a bot that aims true, so a missed shot is not what this checks. Not ai.errK: the bot works that out again every tick,
+             // so it once still aimed with its full 1.3 degrees and now and then missed every bolt: the "hp 100" flake. A copied level also throws no grenades)
              // (no countdown or spawn protection: this checks the bolt)
         }""")
         seen, lowest = 0, 100
