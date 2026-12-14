@@ -9837,7 +9837,9 @@
       const m = new THREE.Mesh(geo, mat); m.userData.role = list[0].userData.role; g.add(m);
     }
     for (const c of g.children) if (c !== g.userData.scope) { c.updateMatrix(); c.matrixAutoUpdate = false; }   // (the parts never move on their own; the scope is resized by attachments)
-    g.position.set(0.24, -0.25, -0.1);
+    const av = AV_SIZE[id] || [1], avS = av[0] * AV_VM_SCALE;
+    g.scale.setScalar(avS);   // the arms, attachments and hand holds are all in gun space, so they follow
+    g.position.set(0.24, -0.25, av[1] === undefined ? -0.1 : AV_BUTT_Z - av[1] * avS);   // a stocked gun keeps its butt at the AR's, so longer ones reach further forward
     g.visible = false;
     skipWhileHidden(g);
     return g;
@@ -9861,6 +9863,14 @@
     out.computeBoundingSphere();
     return out;
   }
+  // How big each other-player gun is, as [scale, butt z in gun space (only for guns with a stock)]. The avatar AR is the yardstick (its length is
+  // 0.84 m x 1.34 here), so a gun's length is its real length x 1.34. To resize one, change its scale; AV_VM_SCALE changes them all.
+  const AV_VM_SCALE = 1, AV_BUTT_Z = 0.15, AV_KNIFE_SCALE = 1.34;
+  const AV_SIZE = {
+    rifle: [1.24, 0.3], ar: [1, 0.25], ak: [1.09, 0.325], shotgun: [1.01, 0.35], smg: [0.87, 0.195], dmr: [0.92, 0.36], burst: [0.9, 0.25], lmg: [1.05, 0.325],
+    crossbow: [1.24, 0.4], launcher: [1.1, 0.35], rpg: [1.23, 0.3], railgun: [1.05, 0.425], combat: [1.03, 0.4], sawed: [1.5, 0.131],
+    pistol: [1.04], revolver: [0.91], mpistol: [1.26], dual: [1.16], minigun: [1.02],
+  };
   const AV_GUN_MERGED = new Map(), AV_GUN_GEO = new Map(), AV_GRIP =new Set(["rifle", "ar", "smg", "dmr", "burst", "lmg", "ak", "launcher", "railgun", "crossbow", "combat"]);
 
   // the rope and spear of another player's grapple, made when they first use it
@@ -9989,7 +9999,7 @@
     headPivot.add(launcher);
     const knife = new THREE.Group();
     addPart(knife, bevelBox(0.035, 0.07, 0.3), metalMid, 0, 0, -0.2);
-    knife.position.set(AV_GUN_X, -0.25, -0.1);
+    knife.position.set(AV_GUN_X, -0.25, -0.1); knife.scale.setScalar(AV_KNIFE_SCALE * AV_VM_SCALE);
     knife.visible = false; skipWhileHidden(knife);
     headPivot.add(knife);
     for (const id of GUNS) guns[id].position.x = AV_GUN_X;
