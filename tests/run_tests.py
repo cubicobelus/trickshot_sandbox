@@ -1996,7 +1996,7 @@ def debug_site():
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, GG_TIER, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
             "targets, camera, viewmodelRoot, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
-            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
+            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, hostSetJugg, hostJuggLost, isJugg, iAmJugg, hostRemovePlayer, JUGG_HP_K, JUGG_SPEED_K, JUGG_SCALE, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
     i = src.rindex("  animate();\n})();")
@@ -3165,11 +3165,184 @@ def test_presets(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_juggernaut(browser, base):
+    """Juggernaut mode: one juggernaut (4x health, a forced minigun, slower, a crown and a bigger body); killing it hands it on; only kills as the juggernaut score; bots gang up on it."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.evaluate("localStorage.removeItem('tsb-mp-setup')")
+        page.add_init_script(FAKE_PEER)
+        page.reload()
+        page.wait_for_timeout(800)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        page.click("#mp-card-practice")
+        page.wait_for_timeout(100)
+        check("the setup window has a Juggernaut card", page.is_visible('#ps-modes .ps-card[data-mode="jugg"]'))
+        page.click('#ps-modes .ps-card[data-mode="jugg"]')
+        desc = page.inner_text("#ps-mode-desc")
+        check("choosing it describes the mode and keeps the kill limit", "juggernaut" in desc.lower() and page.is_visible("#ps-limit-row"), desc[:60])
+        page.evaluate("document.getElementById('ps-rules').open = true")
+        page.select_option("#ps-bots", "3")
+        page.select_option("#ps-level", "easy")
+        page.click("#ps-go")
+        page.wait_for_timeout(300)
+        saved = page.evaluate("JSON.parse(localStorage.getItem('tsb-mp-setup')).practice.mode")
+        check("the mode is saved with the setup", saved == "jugg", str(saved))
+        page.reload()
+        page.wait_for_timeout(800)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        page.click("#mp-card-practice")
+        page.wait_for_timeout(100)
+        lit = page.evaluate("document.querySelector('#ps-modes .ps-card.active').dataset.mode")
+        check("the saved setup comes back with Juggernaut selected", lit == "jugg", str(lit))
+        page.click("#ps-go")
+        page.wait_for_timeout(300)
+        page.click("#mp-play-btn")
+        step(page, 30)
+        info = page.evaluate("""() => { const D = window.__dbg, ps = [...D.net.players.values()];
+          return { jugg: D.net.jugg, n: ps.length, ones: ps.filter((p) => D.isJugg(p.id)).length, id: D.net.juggId, hp: D.net.players.get(D.net.juggId).hp, base: D.maxHp(), max: D.maxHp(D.net.juggId), label: document.getElementById('mp-timer-mode').textContent }; }""")
+        check("the round starts in Juggernaut mode with you and three bots", info["jugg"] and info["n"] == 4 and "Juggernaut" in info["label"], str(info))
+        check("exactly one player is the juggernaut", info["ones"] == 1 and info["id"] != "", str(info))
+        check("the juggernaut has four times the health", info["max"] == 4 * info["base"] == 400 and info["hp"] == 400, str(info))
+
+        # hold still and safe, then compare walking speed as an ordinary player and as the juggernaut
+        page.evaluate("""() => { const D = window.__dbg; D.net.cd = 0; for (const p of D.net.players.values()) p.protectUntil = 1e15;
+          D.hostSetJugg('bot0'); for (const p of D.net.players.values()) if (p.bot) { p.ai.lvl = Object.assign({}, p.ai.lvl, { speed: 0 }); } }""")
+        step(page, 3)
+        place = """() => { const D = window.__dbg; D.yawObject.position.set(0, D.FLOOR_Y + 1.7, 0); D.player.feetY = D.FLOOR_Y; D.yawObject.rotation.y = 0; D.player.velocity.set(0, 0, 0); }"""
+        sp = lambda: page.evaluate("Math.hypot(window.__dbg.player.velocity.x, window.__dbg.player.velocity.z)")
+        page.evaluate(place); step(page, 5)
+        page.keyboard.down("KeyW"); step(page, 45); free = sp(); page.keyboard.up("KeyW"); step(page, 20)
+        page.evaluate("window.__dbg.hostSetJugg('you')")
+        step(page, 3)
+        page.evaluate(place); step(page, 5)
+        page.keyboard.down("KeyW"); step(page, 45); slow = sp(); page.keyboard.up("KeyW")
+        check("the juggernaut walks at about 80% speed", 0.7 < slow / max(free, 0.01) < 0.9, f"{free:.2f} -> {slow:.2f}")
+        st = page.evaluate("""() => { const D = window.__dbg, me = D.net.players.get('you');
+          return { gun: D.vm.current, hp: me.hp, mine: D.iAmJugg(), hidden: getComputedStyle(document.getElementById('loadout')).display, hud: document.getElementById('mp-timer-mode').textContent, kb: document.getElementById('kb-mid').textContent, loadout: D.SETTINGS.loadout }; }""")
+        check("you hold the minigun and the loadout row is locked", st["gun"] == "minigun" and st["hidden"] == "none" and st["mine"], str(st))
+        check("the HUD says you are the juggernaut, with full juggernaut health", "you are it" in st["hud"] and "juggernaut" in st["kb"].lower() and st["hp"] == 400, str(st))
+        # the gun limit does not apply to the juggernaut, but does to everyone else
+        lim = page.evaluate("""() => { const D = window.__dbg; D.net.rules = D.cleanRules({ guns: D.GUN_PRESETS.find((p) => p.id === 'pistols').guns.reduce((m, g) => m | (1 << D.WEAPON_ORDER.indexOf(g)), 0) });
+          const asJ = D.gunAllowed('minigun'); D.hostSetJugg('bot0'); const asOther = D.gunAllowed('minigun');
+          D.net.rules = D.cleanRules({}); D.hostSetJugg('you'); return [asJ, asOther]; }""")
+        check("a gun limit is ignored for the juggernaut's minigun and kept for the others", lim == [True, False], str(lim))
+
+        # scoring: only kills made as the juggernaut score, and killing the juggernaut hands it over
+        r = page.evaluate("""() => { const D = window.__dbg, P = (id) => D.net.players.get(id), out = {};
+          const kill = (k, v) => { P(v).alive = true; P(v).hp = D.maxHp(v); D.hostDealDamage(P(k), P(v), 9999, { pts: 100, tags: [], head: false, knife: false, g: 'ar' }); };
+          for (const p of D.net.players.values()) { p.kills = 0; p.score = 0; }
+          D.hostSetJugg('you');
+          kill('you', 'bot1'); out.a = [P('you').kills, P('you').score > 0, D.net.juggId];
+          kill('bot2', 'bot0'); out.b = [P('bot2').kills, P('bot2').score, D.net.juggId];
+          kill('bot2', 'you'); out.c = [P('bot2').kills, P('bot2').score, D.net.juggId, P('bot2').hp, P('bot2').ai.gun, D.WEAPON_ORDER[P('bot2').g], P('you').alive, D.isJugg('you')];
+          kill('bot2', 'bot1'); out.d = [P('bot2').kills, P('bot2').score > 0, D.net.juggId];
+          return out; }""")
+        check("a kill made as the juggernaut scores a point", r["a"] == [1, True, "you"], str(r["a"]))
+        check("a kill by someone else on someone else scores nothing", r["b"] == [0, 0, "you"], str(r["b"]))
+        check("killing the juggernaut scores nothing but makes the killer the juggernaut, with full health and the minigun", r["c"] == [0, 0, "bot2", 400, "minigun", "minigun", False, False], str(r["c"]))
+        check("the new juggernaut scores its kills", r["d"] == [1, True, "bot2"], str(r["d"]))
+        step(page, 3)
+        back = page.evaluate("() => [window.__dbg.vm.current, window.__dbg.SETTINGS.loadout]")
+        check("when you stop being the juggernaut your own gun comes back", back[0] != "minigun" and back[1] != "minigun", str(back))
+
+        # a juggernaut who dies with nobody to credit, or who leaves, hands it to someone else who is alive
+        r = page.evaluate("""() => { const D = window.__dbg, P = (id) => D.net.players.get(id), out = {};
+          for (const p of D.net.players.values()) { if (!p.alive) D.hostRespawn(p); }
+          const j = D.net.juggId; D.hostDealDamage(P(j), P(j), 9999, { g: 'launcher' });   // (a death of its own: no killer)
+          out.fall = [j, D.net.juggId, D.net.juggId !== j && P(D.net.juggId).alive, P(D.net.juggId).hp];
+          D.hostRespawn(P(j));
+          const j2 = [...D.net.players.values()].find((p) => p.bot).id; D.hostSetJugg(j2); D.hostRemovePlayer(j2);
+          out.left = [j2, D.net.juggId, D.net.players.has(j2), D.net.juggId !== j2 && !!P(D.net.juggId) && P(D.net.juggId).alive];
+          out.ones = [...D.net.players.values()].filter((p) => D.isJugg(p.id)).length;
+          return out; }""")
+        check("a juggernaut who dies with no killer hands it to another living player", r["fall"][1] != r["fall"][0] and r["fall"][2] and r["fall"][3] == 400, str(r["fall"]))
+        check("a juggernaut who leaves hands it on too, and there is still exactly one", r["left"][3] and not r["left"][2] and r["ones"] == 1, str(r["left"]))
+
+        # the body: a crown over the juggernaut only, and a bigger avatar
+        page.evaluate("window.__dbg.hostSetJugg([...window.__dbg.net.players.values()].find((p) => p.bot).id)")
+        step(page, 40)
+        av = page.evaluate("""() => { const D = window.__dbg; return [...D.net.players.values()].filter((p) => p.id !== 'you' && p.mesh).map((p) => [D.isJugg(p.id), p.mesh.userData.jmark.visible, +p.mesh.scale.x.toFixed(2)]); }""")
+        check("everyone sees a crown over the juggernaut and nobody else, and its body is 1.2x", av and all(a[0] == a[1] for a in av) and any(a[0] and a[2] > 1.15 for a in av) and all(a[2] < 1.05 for a in av if not a[0]), str(av))
+
+        # bots: a bot that can see the juggernaut goes for it even with someone nearer
+        spot = page.evaluate("""() => { const D = window.__dbg, P = (id) => D.net.players.get(id);
+          D.hostRespawn(P('you')); for (const p of D.net.players.values()) if (!p.alive) D.hostRespawn(p);
+          const ids = [...D.net.players.keys()].filter((i) => i !== 'you'), B = ids[0], N = ids[1];
+          D.hostSetJugg('you');
+          const put = (id, x, z) => { const p = P(id); p.x = x; p.z = z; p.y = D.FLOOR_Y; p.spawnX = x; p.spawnZ = z; p.protectUntil = 1e15; };
+          const clear = (x0, z0, x1, z1) => { for (let t = 0; t <= 20; t++) { const x = x0 + (x1 - x0) * t / 20, z = z0 + (z1 - z0) * t / 20; if (D.wallBoxes.some((b) => !b.gate && x > b.min.x - 0.8 && x < b.max.x + 0.8 && z > b.min.z - 0.8 && z < b.max.z + 0.8 && b.max.y > D.FLOOR_Y + 0.5)) return false; } return true; };
+          for (let x = -30; x <= 30; x += 3) for (let z = -30; z <= 30; z += 3) {
+            if (clear(x, z, x + 14, z) && clear(x, z, x + 3, z + 2)) { put('you', x + 14, z); put(B, x, z); put(N, x + 3, z + 2); for (const i of ids.slice(2)) put(i, x + 60, z + 60); return [B, N, x, z]; }
+          }
+          return null; }""")
+        check("found an open spot for the bot test", spot is not None)
+        if spot:
+            page.evaluate("""([B, N]) => { const D = window.__dbg; D.net.cd = 0; D.net.players.get(B).ai.seen = null; D.net.players.get(B).ai.tid = null; }""", spot)
+            step(page, 40)
+            tid = page.evaluate("(B) => window.__dbg.net.players.get(B).ai.tid", spot[0])
+            check("a bot that can see the juggernaut targets it rather than the nearer player", tid == "you", str(tid))
+            page.evaluate("""([B]) => { const D = window.__dbg; D.net.jugg = false; D.net.players.get(B).ai.tid = null; }""", spot)
+            step(page, 40)
+            tid = page.evaluate("(B) => window.__dbg.net.players.get(B).ai.tid", spot[0])
+            check("without the mode the same bot picks the nearer player", tid == spot[1], f"{tid} / {spot[1]}")
+            page.evaluate("window.__dbg.net.jugg = true")
+
+        # the limit: points only come from the juggernaut, and the first to the limit wins
+        r = page.evaluate("""() => { const D = window.__dbg, P = (id) => D.net.players.get(id);
+          D.net.limit = 3; for (const p of D.net.players.values()) { p.kills = 0; p.score = 0; p.alive = true; p.hp = D.maxHp(p.id); }
+          const ids = [...D.net.players.keys()].filter((i) => i !== 'you'); D.hostSetJugg(ids[0]); D.net.phase = 'play';
+          const hit = (k, v) => { P(v).alive = true; P(v).hp = D.maxHp(v); D.hostDealDamage(P(k), P(v), 9999, { pts: 50, tags: [], head: false, knife: false, g: 'ar' }); };
+          for (let i = 0; i < 5; i++) hit(ids[1], 'you');
+          const early = [P(ids[1]).kills, D.net.phase];
+          for (let i = 0; i < 3; i++) hit(ids[0], 'you');
+          return [early, P(ids[0]).kills, D.net.phase]; }""")
+        check("non-juggernaut kills do not move anyone towards the limit", r[0] == [0, "play"], str(r))
+        check("the juggernaut's third kill reaches the limit of 3 and ends the round", r[1] == 3 and r[2] == "results", str(r))
+        page.close()
+
+        # a hosted room: the round message and every change travel to the guests
+        page, errors2 = open_page(browser, dbase + "/index.html", 800, 450)
+        page.evaluate("localStorage.removeItem('tsb-mp-setup')")
+        page.add_init_script(FAKE_PEER)
+        page.reload()
+        page.wait_for_timeout(800)
+        page.click("#mode-tabs .tab[data-mode=mp]")
+        page.click("#mp-card-host")
+        page.click('#ps-modes .ps-card[data-mode="jugg"]')
+        page.select_option("#ps-fill", "4")
+        page.select_option("#ps-level", "easy")
+        page.click("#ps-go")
+        page.wait_for_timeout(500)
+        step(page, 10)
+        page.evaluate("__join('hum1', 'Guest')")
+        step(page, 3)
+        msgs = page.evaluate("""() => { const c = window.__conns.hum1, D = window.__dbg; const rd = c.sent.filter((m) => m.t === 'round').pop();
+          D.hostSetJugg('hum1'); const jm = c.sent.filter((m) => m.t === 'jugg').pop();
+          return { round: rd && [rd.jugg, typeof rd.jg, rd.jg !== ''], jugg: jm && jm.id, hp: D.net.players.get('hum1').hp, who: D.net.juggId }; }""")
+        check("the round message tells guests the mode and who the juggernaut is", msgs["round"] == [True, "string", True], str(msgs["round"]))
+        check("a change of juggernaut is sent to guests, with full health on the host", msgs["jugg"] == "hum1" and msgs["hp"] == 400 and msgs["who"] == "hum1", str(msgs))
+        step(page, 40)
+        bd = page.evaluate("() => { const c = window.__conns.hum1; const b = c.sent.filter((m) => m.t === 'board').pop(); return [b.jg, b.p.find((e) => e.id === 'hum1').hp]; }")
+        check("the board repeats who it is, and the juggernaut's health is above 100", bd[0] == "hum1" and bd[1] > 100, str(bd))
+        cl, cerrors = open_page(browser, dbase + "/index.html", 800, 450)
+        cres = cl.evaluate("""(list) => { const D = window.__dbg; D.net.active = true; D.net.jugg = true; D.net.juggId = 'hum1'; D.net.id = 'zz';
+          D.syncPlayers(list.map((e) => Object.assign({}, e, { hp: 400 }))); const ps = [...D.net.players.values()];
+          return [D.net.players.get('hum1').hp, ps.filter((p) => p.id !== 'hum1').every((p) => p.hp <= 100)]; }""", page.evaluate("() => __dbg.boardList()"))
+        check("a client keeps the juggernaut's 400 health and clamps everyone else to 100", cres == [400, True], str(cres))
+        cl.close()
+        check("juggernaut mode runs without errors", not errors and not errors2 and not cerrors, "; ".join((errors + errors2 + cerrors)[:3]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab, test_juggernaut]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
-         "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
+         "map_sanity", "juggernaut", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
 
