@@ -4092,7 +4092,7 @@
   const SHOULDER_Z = -0.12; // where the butt of a stocked gun sits, in front of the camera
   const WEAPONS = {
     rifle: {
-      name: "SNIPER", group: rifleGroup,
+      cat: "sniper", name: "SNIPER", group: rifleGroup,
       restPos: new THREE.Vector3(0.3, -0.316, -0.597), restRot: new THREE.Euler(0.03, -0.09, 0.01),
       vmScale: 0.86, hold: { pin: [0, -0.115, 0.555], at: [0.3, -0.415, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.108, -0.24), adsRot: new THREE.Euler(0, 0, 0),   // iron sights; a fitted scope lifts this to its own axis
@@ -4119,7 +4119,7 @@
       inspectDuration: 2.0, inspects: RIFLE_INSPECTS,
     },
     ar: {
-      name: "RIFLE", group: arGroup,
+      cat: "rifle", name: "RIFLE", group: arGroup,
       restPos: new THREE.Vector3(0.22, -0.24, -0.5), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 1, hold: { pin: [0, -0.09, 0.38], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.077, -0.30), adsRot: new THREE.Euler(0, 0, 0),
@@ -4146,7 +4146,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     ak: {
-      name: "AK", group: akGroup,
+      cat: "rifle", name: "AK", group: akGroup,
       restPos: new THREE.Vector3(0.22, -0.244, -0.583), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 1.08, hold: { pin: [0, -0.075, 0.429], at: [0.22, -0.325, SHOULDER_Z] },
       // close in, like a cheek on the stock: the stock sits behind the camera, out of view
@@ -4175,7 +4175,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     shotgun: {
-      name: "SHOTGUN", group: shotgunGroup,
+      cat: "shotgun", name: "SHOTGUN", group: shotgunGroup,
       restPos: new THREE.Vector3(0.26, -0.27, -0.625), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1, hold: { pin: [0, -0.075, 0.505], at: [0.26, -0.345, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.049, -0.34), adsRot: new THREE.Euler(0, 0, 0),   // the stock drops away below the view (pushed out so the receiver does not fill the screen)
@@ -4190,7 +4190,7 @@
       inspectDuration: 1.9, inspects: GUN_INSPECTS,
     },
     pistol: {
-      name: "DEAGLE", group: pistolGroup,
+      cat: "pistol", name: "DEAGLE", group: pistolGroup,
       restPos: new THREE.Vector3(0.17, -0.203, -0.548), restRot: new THREE.Euler(0.02, -0.06, 0),
       vmScale: 1.14, hold: { pin: [0, -0.085, 0.06], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.32), adsRot: new THREE.Euler(0, 0, 0),   // front blade between the rear ears
@@ -4216,7 +4216,7 @@
       inspectDuration: 1.7, inspects: GUN_INSPECTS, inspectReach: 0.45,   // a pistol doesn't need the rifle's big moves
     },
     knife: {
-      name: "KNIFE", group: knifeGroup,
+      cat: "melee", name: "KNIFE", group: knifeGroup,
       restPos: new THREE.Vector3(0.24, -0.241, -0.384), restRot: new THREE.Euler(0.06, -0.26, 0.10),
       vmScale: 0.62, hold: { pin: [0, -0.003, 0.12], at: [0.24, -0.243, -0.31] },
       adsPos: new THREE.Vector3(0.24, -0.24, -0.42), adsRot: new THREE.Euler(0.06, -0.26, 0.10),
@@ -4225,7 +4225,7 @@
       slashDuration: 0.42,
     },
     smg: {
-      name: "SMG", group: smgGroup,
+      cat: "smg", name: "SMG", group: smgGroup,
       restPos: new THREE.Vector3(0.22, -0.25, -0.438), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 0.88, hold: { pin: [0, -0.08, 0.361], at: [0.22, -0.32, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.074, -0.26), adsRot: new THREE.Euler(0, 0, 0),
@@ -4252,7 +4252,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     dmr: {
-      name: "DMR", group: dmrGroup,
+      cat: "marksman", name: "DMR", group: dmrGroup,
       restPos: new THREE.Vector3(0.23, -0.262, -0.595), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 0.98, hold: { pin: [0, -0.08, 0.485], at: [0.23, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.077, -0.32), adsRot: new THREE.Euler(0, 0, 0),
@@ -4279,7 +4279,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     burst: {
-      name: "BURST", group: burstGroup,
+      cat: "rifle", name: "BURST", group: burstGroup,
       restPos: new THREE.Vector3(0.22, -0.261, -0.498), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 0.86, hold: { pin: [0, -0.08, 0.44], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.078, -0.30), adsRot: new THREE.Euler(0, 0, 0),
@@ -4306,7 +4306,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     lmg: {
-      name: "LMG", group: lmgGroup,
+      cat: "heavy", name: "LMG", group: lmgGroup,
       restPos: new THREE.Vector3(0.24, -0.272, -0.581), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 0.98, hold: { pin: [0, -0.085, 0.47], at: [0.24, -0.355, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.088, -0.32), adsRot: new THREE.Euler(0, 0, 0),
@@ -4333,7 +4333,7 @@
       inspectDuration: 2.0, inspects: GUN_INSPECTS,
     },
     crossbow: {
-      name: "CROSSBOW", group: crossbowGroup, projectile: true,   // projectile: it fires a bolt that flies (speed and drop: BOLT_SPEED, BOLT_GRAVITY) instead of a hit-scan
+      cat: "bow", name: "CROSSBOW", group: crossbowGroup, projectile: true,   // projectile: it fires a bolt that flies (speed and drop: BOLT_SPEED, BOLT_GRAVITY) instead of a hit-scan
       restPos: new THREE.Vector3(0.22, -0.237, -0.758), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 1.16, hold: { pin: [0, -0.08, 0.55], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.07, -0.30), adsRot: new THREE.Euler(0, 0, 0),
@@ -4360,7 +4360,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     launcher: {
-      name: "LAUNCHER", group: launcherGroup, projectile: "grenade",   // projectile "grenade": it lobs a grenade that bounces and blows up (GREN_*), splash damage in a ball
+      cat: "explosive", name: "LAUNCHER", group: launcherGroup, projectile: "grenade",   // projectile "grenade": it lobs a grenade that bounces and blows up (GREN_*), splash damage in a ball
       restPos: new THREE.Vector3(0.34, -0.212, -0.625), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1.03, hold: { pin: [0, -0.085, 0.49], at: [0.27, -0.31, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.075, -0.3), adsRot: new THREE.Euler(0, 0, 0),
@@ -4387,7 +4387,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     rpg: {
-      name: "RPG", group: rpgGroup, projectile: "rocket",   // projectile "rocket": a fast rocket that goes off on whatever it touches (BLAST.rpg)
+      cat: "explosive", name: "RPG", group: rpgGroup, projectile: "rocket",   // projectile "rocket": a fast rocket that goes off on whatever it touches (BLAST.rpg)
       restPos: new THREE.Vector3(0.36, -0.164, -0.615), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1.01, hold: { pin: [0, -0.105, 0.49], at: [0.28, -0.28, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.105, -0.3), adsRot: new THREE.Euler(0, 0, 0),
@@ -4414,7 +4414,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     revolver: {
-      name: "REVOLVER", group: revolverGroup,
+      cat: "pistol", name: "REVOLVER", group: revolverGroup,
       restPos: new THREE.Vector3(0.17, -0.238, -0.569), restRot: new THREE.Euler(0.02, -0.06, 0),
       vmScale: 0.89, hold: { pin: [0, -0.07, 0.1], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.33), adsRot: new THREE.Euler(0, 0, 0),   // the front blade between the rear posts
@@ -4430,7 +4430,7 @@
       inspectDuration: 1.7, inspects: GUN_INSPECTS, inspectReach: 0.5,
     },
     dual: {
-      name: "DUAL SMG", group: dualGroup, dual: true,   // two guns, firing in turn (the muzzle flash and the case move to the side that fired)
+      cat: "smg", name: "DUAL SMG", group: dualGroup, dual: true,   // two guns, firing in turn (the muzzle flash and the case move to the side that fired)
       restPos: new THREE.Vector3(0, -0.193, -0.457), restRot: new THREE.Euler(0.03, 0, 0),
       vmScale: 1.1, hold: { pin: [0, -0.075, 0.065], at: [0, -0.275, -0.385] },
       adsPos: new THREE.Vector3(0.0, -0.2, -0.45), adsRot: new THREE.Euler(0.03, 0, 0),   // (no aiming: a hip gun)
@@ -4456,7 +4456,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     railgun: {
-      name: "RAILGUN", group: railgunGroup, charge: 0.6, pierce: 3,   // hold fire to charge for 0.6 s: it fires by itself when full (a click is enough: it charges and fires even if you let go), through up to 3 targets or players in a line
+      cat: "sniper", name: "RAILGUN", group: railgunGroup, charge: 0.6, pierce: 3,   // hold fire to charge for 0.6 s: it fires by itself when full (a click is enough: it charges and fires even if you let go), through up to 3 targets or players in a line
       restPos: new THREE.Vector3(0.24, -0.237, -0.591), restRot: new THREE.Euler(0.03, -0.08, 0.01),
       vmScale: 1.15, hold: { pin: [0, -0.085, 0.41], at: [0.24, -0.335, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.052, -0.32), adsRot: new THREE.Euler(0, 0, 0),
@@ -4482,7 +4482,7 @@
       inspectDuration: 1.8, inspects: GUN_INSPECTS,
     },
     minigun: {
-      name: "MINIGUN", group: minigunGroup, heavy: true, spinUp: 0.8, spinFireRate: 0.14,   // it has to spin up before it fires (the gap between shots falls from 0.14 s to fireRate as it does), and you move at 60% while it spins
+      cat: "heavy", name: "MINIGUN", group: minigunGroup, heavy: true, spinUp: 0.8, spinFireRate: 0.14,   // it has to spin up before it fires (the gap between shots falls from 0.14 s to fireRate as it does), and you move at 60% while it spins
       restPos: new THREE.Vector3(0.34, -0.288, -0.611), restRot: new THREE.Euler(0.03, -0.06, 0.01),
       vmScale: 1.4, hold: { pin: [0, -0.08, 0.065], at: [0.34, -0.4, -0.52] },
       adsPos: new THREE.Vector3(0.3, -0.27, -0.6), adsRot: new THREE.Euler(0.03, -0.06, 0.01),   // (no aiming: a hip gun)
@@ -4511,7 +4511,7 @@
   // (a gun travels over the network as its place in this list, so new guns go at the end, after the knife, never in the middle)
   Object.assign(WEAPONS, {
     sawed: {
-      name: "DOUBLE BARREL SHOTGUN", group: sawedGroup,
+      cat: "shotgun", name: "DOUBLE BARREL SHOTGUN", group: sawedGroup,
       restPos: new THREE.Vector3(0.27, -0.212, -0.332), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1.45, hold: { pin: [0, -0.075, 0.124], at: [0.23, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),   // the bead over the rib
@@ -4526,7 +4526,7 @@
       inspectDuration: 1.7, inspects: GUN_INSPECTS, inspectReach: 0.55,
     },
     combat: {
-      name: "COMBAT SHOTGUN", group: combatGroup,
+      cat: "shotgun", name: "COMBAT SHOTGUN", group: combatGroup,
       restPos: new THREE.Vector3(0.26, -0.256, -0.623), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1.17, hold: { pin: [0, -0.085, 0.43], at: [0.26, -0.355, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.057, -0.34), adsRot: new THREE.Euler(0, 0, 0),
@@ -4541,7 +4541,7 @@
       inspectDuration: 1.9, inspects: GUN_INSPECTS,
     },
     mpistol: {
-      name: "MACHINE PISTOL", group: mpistolGroup,
+      cat: "pistol", name: "MACHINE PISTOL", group: mpistolGroup,
       restPos: new THREE.Vector3(0.17, -0.18, -0.54), restRot: new THREE.Euler(0.02, -0.06, 0),
       vmScale: 1.1, hold: { pin: [0, -0.08, 0.04], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),
@@ -4567,7 +4567,7 @@
       inspectDuration: 1.7, inspects: GUN_INSPECTS, inspectReach: 0.45,
     },
     bow: {
-      name: "BOW", group: bowGroup, draw: 0.5,   // hold the trigger to draw for 0.5 s, let go to loose the arrow (let go early and nothing flies); you walk at half speed while it is drawn or aimed
+      cat: "bow", name: "BOW", group: bowGroup, draw: 0.5,   // hold the trigger to draw for 0.5 s, let go to loose the arrow (let go early and nothing flies); you walk at half speed while it is drawn or aimed
       restPos: new THREE.Vector3(0.16, -0.19, -0.55), restRot: new THREE.Euler(0.02, -0.06, 0.12),
       adsPos: new THREE.Vector3(0.025, -0.05, -0.44), adsRot: new THREE.Euler(0, 0, 0),   // the pin sight over the arrow, the riser beside it
       canADS: true, scope: false, adsZoom: 0.7, fireRate: 0.3, auto: false, isMelee: false, usesAmmo: true,
