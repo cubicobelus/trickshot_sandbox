@@ -1855,7 +1855,7 @@ def debug_site():
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, GG_TIER, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
             "targets, camera, viewmodelRoot, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
-            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
+            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
     i = src.rindex("  animate();\n})();")
@@ -2810,11 +2810,221 @@ def test_flash_feedback(browser, base):
 
 
 # the tests, in the order they run; a name is the function name without "test_"
+def test_presets(browser, base):
+    """Match gun limits and presets: each preset sets its guns and rules, the rules survive the round message, a match keeps you and the bots to the allowed guns, 50/100/200 health, and unlimited ammo."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        # the rules as they travel: guns as a bitmask of WEAPON_ORDER places, hp 50/100/200, ammo on or off; junk is dropped
+        r = page.evaluate("""() => {
+          const D = window.__dbg, W = D.WEAPON_ORDER, bit = (id) => 1 << W.indexOf(id), clean = D.cleanRules;
+          const full = (1 << W.length) - 1, def = clean({});
+          const good = clean({ guns: bit("bow") | bit("crossbow"), hp: 200, ammo: true });
+          const trip = clean(JSON.parse(JSON.stringify(good)));
+          return { def: [def.guns, def.hp, def.ammo], good: [good.guns, good.hp, good.ammo], trip: [trip.guns, trip.hp, trip.ammo],
+                   knife: (good.guns & bit("knife")) !== 0, expect: bit("bow") | bit("crossbow") | bit("knife"),
+                   junk: [clean({ guns: "abc", hp: 999, ammo: 0 }), clean({ guns: -5, hp: "200" }), clean({ guns: 1.5, hp: 75 }), clean({ guns: null, hp: null })].map((x) => [x.guns, x.hp, x.ammo]),
+                   unknown: clean({ guns: (1 << 25) | bit("shotgun") }).guns === (bit("shotgun") | bit("knife")),
+                   everyone: clean({ guns: full }).guns, onlyUnknown: clean({ guns: 1 << 25 }).guns, old: clean({ lowGrav: true, siphon: true }) };
+        }""")
+        check("no guns, hp or ammo in the rules means no limit, 100 health and normal ammo", r["def"] == [0, 100, False], str(r["def"]))
+        check("a gun limit is a bitmask over the gun order, the knife always in it", r["good"][0] == r["expect"] and r["knife"] and r["good"][1:] == [200, True], str(r["good"]))
+        check("the rules survive the round message (JSON round trip)", r["trip"] == r["good"], str(r["trip"]))
+        check("junk is dropped (text, negatives, fractions, odd hp)", r["junk"] == [[0, 100, False], [0, 100, False], [0, 100, False], [0, 100, False]], str(r["junk"]))
+        check("unknown gun bits are dropped, every gun on means no limit", r["unknown"] and r["everyone"] == 0 and r["onlyUnknown"] == 0, str((r["unknown"], r["everyone"], r["onlyUnknown"])))
+        check("an old rule set loads with the new rules at their defaults", r["old"]["lowGrav"] is True and r["old"]["guns"] == 0 and r["old"]["hp"] == 100 and r["old"]["ammo"] is False)
+        cats = page.evaluate("Object.fromEntries(window.__dbg.WEAPON_ORDER.map((id) => [id, window.__dbg.WEAPONS[id].cat]))")
+        want = {"pistol": ["pistol", "revolver", "mpistol"], "smg": ["smg", "dual"], "rifle": ["ar", "ak", "burst"], "marksman": ["dmr"], "sniper": ["rifle", "railgun"],
+                "shotgun": ["shotgun", "combat", "sawed"], "heavy": ["lmg", "minigun"], "explosive": ["launcher", "rpg"], "bow": ["bow", "crossbow"], "melee": ["knife"]}
+        check("every gun has its category", all(cats[g] == c for c, gs in want.items() for g in gs) and len(cats) == 21, str(cats))
+
+        # the setup window: each preset
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        page.wait_for_timeout(100)
+        names = page.eval_on_selector_all("#ps-presets .ps-chip", "els => els.map(e => e.textContent)")
+        check("the preset chips are All, Explosives, Bows, Snipers, Shotguns, Pistols, Knives, One shot", names == ["All", "Explosives", "Bows", "Snipers", "Shotguns", "Pistols", "Knives", "One shot"], str(names))
+        check("the allowed-guns grid has an icon button per gun, all on at first", page.locator("#ps-guns-grid button").count() == 20 and page.locator("#ps-guns-grid button.active").count() == 20)
+
+        def state():
+            return page.evaluate("""() => ({
+              chips: [...document.querySelectorAll('#ps-presets .ps-chip.active')].map((e) => e.textContent),
+              guns: [...document.querySelectorAll('#ps-guns-grid button.active')].map((e) => e.dataset.gun),
+              nades: [...document.querySelectorAll('#ps-nades .ps-nade.active')].map((e) => e.dataset.nade),
+              oneshot: document.getElementById('ps-r-oneshot').checked, lowgrav: document.getElementById('ps-r-lowgrav').checked,
+              hp: [...document.querySelectorAll('#ps-hp .ps-chip.active')].map((e) => e.textContent), ammo: document.getElementById('ps-r-ammo').checked })""")
+
+        def chip(name):
+            page.click(f'#ps-presets .ps-chip[data-preset="{name}"]')
+        every = page.evaluate("window.__dbg.GUNS")
+        page.click("#ps-r-lowgrav")   # a rule set by hand stays through the gun presets
+        expect = {"explosives": ["launcher", "rpg"], "bows": ["crossbow", "bow"], "snipers": ["rifle", "dmr", "railgun"], "shotguns": ["shotgun", "combat", "sawed"], "pistols": ["pistol", "revolver", "mpistol"], "knives": []}
+        for name, guns in expect.items():
+            chip(name)
+            s = state()
+            check(f"the {name} preset allows exactly its guns", sorted(s["guns"]) == sorted(guns) and s["chips"] == [name.capitalize()], f"{s['guns']} {s['chips']}")
+            check(f"the {name} preset leaves the other rule toggles as they were", s["lowgrav"] and not s["oneshot"])
+        chip("explosives")
+        s = state()
+        check("Explosives: frag, sticky and blast pack stay, smoke and flash go", sorted(s["nades"]) == ["frag", "pack", "sticky"], str(s["nades"]))
+        chip("knives")
+        check("Knives: knife only and every throwable off", state()["nades"] == [] and state()["guns"] == [])
+        chip("oneshot")
+        s = state()
+        check("One shot: every gun, one-shot kills on, other rules back to default", len(s["guns"]) == 20 and s["oneshot"] and not s["lowgrav"] and len(s["nades"]) == 5 and s["chips"] == ["One shot"], str(s))
+        chip("pistols")
+        page.click("#ps-r-oneshot"); page.click("#ps-r-oneshot")
+        check("a manual change shows Custom (no chip lit)", state()["chips"] == [])
+        chip("pistols"); page.click('#ps-guns-grid button[data-gun="rifle"]')
+        s = state()
+        check("toggling a gun in the grid adds it and shows Custom", "rifle" in s["guns"] and len(s["guns"]) == 4 and s["chips"] == [], str(s))
+        page.click("#ps-guns-all")
+        check("the all button allows every gun", len(state()["guns"]) == 20)
+        chip("explosives"); chip("all")
+        s = state()
+        check("All: every gun, rules back to default (siphon on in deathmatch, 100 HP, ammo normal)", len(s["guns"]) == 20 and s["chips"] == ["All"] and not s["lowgrav"] and s["hp"] == ["100"] and not s["ammo"] and len(s["nades"]) == 5, str(s))
+        page.click('#ps-hp .ps-chip[data-hp="200"]'); page.click("#ps-r-ammo")
+        s = state()
+        check("the health control and unlimited ammo toggle set their values", s["hp"] == ["200"] and s["ammo"] and s["chips"] == [])
+        # saved with the rest, and an old save without the new fields loads as the defaults
+        chip("pistols"); page.click("#ps-go")
+        page.wait_for_timeout(300)
+        sv = page.evaluate("JSON.parse(localStorage.getItem('tsb-mp-setup')).practice")
+        check("the setup is saved with the guns, health, ammo and preset", sv["rules"]["guns"] > 0 and sv["rules"]["hp"] == 200 and sv["rules"]["ammo"] is True and sv["preset"] == "pistols", str(sv))
+        page.close()
+
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.evaluate("""() => localStorage.setItem('tsb-mp-setup', JSON.stringify({ practice: { mode: 'dm', map: 'arena', limit: 10, bots: 2, level: 'easy', rules: { lowGrav: true, oneShot: false, headOnly: false, fastResp: false, siphon: true } } }))""")
+        page.reload(); page.wait_for_timeout(800)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        s = page.evaluate("""() => ({ guns: document.querySelectorAll('#ps-guns-grid button.active').length, hp: [...document.querySelectorAll('#ps-hp .ps-chip.active')].map((e) => e.textContent),
+                                     ammo: document.getElementById('ps-r-ammo').checked, low: document.getElementById('ps-r-lowgrav').checked })""")
+        check("an old saved setup loads as every gun, 100 HP, ammo normal", s["guns"] == 20 and s["hp"] == ["100"] and not s["ammo"] and s["low"], str(s))
+        page.close()
+
+        # a practice match with the Pistols preset: the loadout cannot pick another gun, a held one is swapped, bots stay with the allowed ones
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.evaluate("window.__dbg.setLoadout('ak')")
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        page.click('#ps-presets .ps-chip[data-preset="pistols"]')
+        page.click("#ps-go")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        f = page.evaluate("""() => {
+          const D = window.__dbg, me = D.net.players.get('you'), ok = ['pistol', 'revolver', 'mpistol', 'knife'];
+          const picks = [...document.querySelectorAll('#loadout button[data-gun]')].map((b) => [b.dataset.gun, b.disabled]);
+          D.setLoadout('rifle'); const afterRifle = D.SETTINGS.loadout;
+          D.setLoadout('revolver'); const afterRevolver = D.SETTINGS.loadout;
+          D.SETTINGS.loadout = 'ar'; D.vm.current = 'ar'; D.gunRuleSync();   // holding a gun the match does not allow
+          const swapped = [D.SETTINGS.loadout, D.vm.current];
+          D.SETTINGS.loadout = 'pistol'; D.vm.current = 'rifle'; D.gunRuleSync();
+          const held = D.vm.current;
+          const bots = [...D.net.players.values()].filter((p) => p.bot), seen = new Set();
+          for (let i = 0; i < 40; i++) for (const b of bots) { D.botReset(b, [0, 0]); seen.add(D.WEAPON_ORDER[b.g]); if (D.WEAPON_ORDER[b.g] !== b.ai.gun) seen.add('mismatch'); }
+          return { rules: D.net.rules.guns, picks, afterRifle, afterRevolver, swapped, held, seen: [...seen], okAll: [...seen].every((g) => ok.includes(g) && g !== 'knife'),
+                   modeOk: D.gunAllowed('revolver') && !D.gunAllowed('rifle') && D.gunAllowed('knife') };
+        }""")
+        check("the match carries the pistols mask", f["rules"] > 0 and f["modeOk"], str(f["rules"]))
+        check("the loadout picker greys out guns the match does not allow", all(d == (g not in ("pistol", "revolver", "mpistol")) for g, d in f["picks"]) and len(f["picks"]) >= 3, str(f["picks"]))
+        check("the loadout cannot pick a disallowed gun, an allowed one still works", f["afterRifle"] != "rifle" and f["afterRevolver"] == "revolver", f"{f['afterRifle']} {f['afterRevolver']}")
+        check("a disallowed held gun is swapped for the first allowed one", f["swapped"] == ["pistol", "pistol"] and f["held"] == "pistol", f"{f['swapped']} {f['held']}")
+        check("bots only hold allowed guns", f["okAll"] and "mismatch" not in f["seen"] and len(f["seen"]) >= 2, str(f["seen"]))
+        g = page.evaluate("""() => {
+          const D = window.__dbg, bots = [...D.net.players.values()].filter((p) => p.bot), seen = new Set();
+          D.net.rules = D.cleanRules({ guns: D.gunMask(['launcher', 'rpg', 'knife']) });   // only guns the bots do not use: the knife
+          for (let i = 0; i < 20; i++) for (const b of bots) { D.botReset(b, [0, 0]); seen.add(D.WEAPON_ORDER[b.g]); }
+          D.net.rules = D.cleanRules({ guns: D.gunMask(['rifle', 'launcher', 'knife']) });
+          const mixed = new Set(); for (let i = 0; i < 20; i++) for (const b of bots) { D.botReset(b, [0, 0]); mixed.add(D.WEAPON_ORDER[b.g]); }
+          D.net.rules = D.cleanRules({ guns: D.gunMask(['knife']) }); D.gunRuleSync();
+          const hand = D.vm.current;
+          return { seen: [...seen], mixed: [...mixed], hand };
+        }""")
+        check("bots take the knife when none of the guns they use is allowed", g["seen"] == ["knife"], str(g["seen"]))
+        check("bots pick from the allowed guns they can use (the rifle, not the launcher)", g["mixed"] == ["rifle"], str(g["mixed"]))
+        check("with only the knife allowed you hold the knife", g["hand"] == "knife", g["hand"])
+        check("the practice match with a gun limit runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+
+        # 200 health, siphon and unlimited ammo
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        pick_gun(page, "ar")
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        page.click('#ps-hp .ps-chip[data-hp="200"]'); page.click("#ps-r-ammo")
+        page.click("#ps-go")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        h = page.evaluate("""() => {
+          const D = window.__dbg, me = D.net.players.get('you'), bots = [...D.net.players.values()].filter((p) => p.bot);
+          D.net.cd = 0; me.protectUntil = 0;
+          return { rule: [D.net.rules.hp, D.net.rules.ammo, D.net.rules.siphon], me: me.hp, bots: bots.map((b) => b.hp), max: D.maxHp() };
+        }""")
+        check("hp 200 spawns you and the bots with 200", h["rule"][:2] == [200, True] and h["me"] == 200 and all(b == 200 for b in h["bots"]), str(h))
+        step(page, 5)
+        bar = page.evaluate("[document.getElementById('hpbar-fill').style.width, document.getElementById('hpbar-text').textContent, document.getElementById('hpbar').hidden]")
+        check("the health bar is full and reads 200", bar[0] == "100%" and bar[1] == "200" and not bar[2], str(bar))
+        page.evaluate("() => { const D = window.__dbg, me = D.net.players.get('you'); me.hp = 100; }")
+        step(page, 5)
+        half = page.evaluate("document.getElementById('hpbar-fill').style.width")
+        check("100 of 200 health is a half bar", half == "50%", half)
+        k = page.evaluate("""() => {
+          const D = window.__dbg, me = D.net.players.get('you'), bot = [...D.net.players.values()].find((p) => p.bot);
+          me.hp = 60; bot.protectUntil = 0; bot.hp = 5;
+          D.hostDealDamage(me, bot, 50, { head: false, pts: 0 });
+          const out = { after: me.hp, dead: !bot.alive };
+          D.hostRespawn(bot, false); out.respawn = bot.hp;
+          return out;
+        }""")
+        check("siphon refills a kill to the rule's health (200)", k["dead"] and k["after"] == 200 and k["respawn"] == 200, str(k))
+        # unlimited ammo: the magazine stays full and the HUD says so
+        ammo = page.evaluate("() => { const D = window.__dbg, w = D.WEAPONS[D.vm.current]; return [D.vm.current, w.ammo, w.magSize]; }")
+        page.evaluate("() => { const D = window.__dbg; D.net.players.get('you').alive = true; D.vm.switchTimer = 0; }")
+        for _ in range(4):
+            page.dispatch_event("body > canvas", "mousedown", {"button": 0}); step(page, 3)
+            page.dispatch_event("body > canvas", "mouseup", {"button": 0}); step(page, 12)
+        after = page.evaluate("() => { const D = window.__dbg, w = D.WEAPONS[D.vm.current]; return [w.ammo, document.getElementById('ammo-label').textContent]; }")
+        check("unlimited ammo keeps the magazine full when you fire", after[0] == ammo[2] == ammo[1] and after[1] == "UNLIMITED", f"{ammo} -> {after}")
+        page.evaluate("window.__dbg.net.rules = window.__dbg.cleanRules(Object.assign({}, window.__dbg.net.rules, { ammo: false }))")
+        page.dispatch_event("body > canvas", "mousedown", {"button": 0}); step(page, 3)
+        page.dispatch_event("body > canvas", "mouseup", {"button": 0}); step(page, 12)
+        used = page.evaluate("() => { const D = window.__dbg, w = D.WEAPONS[D.vm.current]; return [w.ammo, w.magSize]; }")
+        check("with the rule off the same shots use ammo (so the check above fired for real)", used[0] < used[1], str(used))
+        check("the rule off means ammo is not unlimited", page.evaluate("window.__dbg.unlAmmo()") is False)
+        check("the 200 HP and unlimited ammo rules run without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+
+        # the match line and the 50 health choice
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        page.click('#ps-presets .ps-chip[data-preset="bows"]')
+        page.click('#ps-hp .ps-chip[data-hp="50"]')
+        page.click("#ps-go")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        h = page.evaluate("""() => { const D = window.__dbg, me = D.net.players.get('you'); return [me.hp, D.maxHp(), D.net.rules.hp]; }""")
+        check("50 health: you spawn with 50", h == [50, 50, 50], str(h))
+        step(page, 5)
+        bar = page.evaluate("[document.getElementById('hpbar-fill').style.width, document.getElementById('hpbar-text').textContent]")
+        check("and the bar is full at 50", bar == ["100%", "50"], str(bar))
+        page.evaluate("window.__dbg.net.rules = window.__dbg.cleanRules(Object.assign({}, window.__dbg.net.rules, { ammo: true }))")
+        step(page, 5)
+        line = page.evaluate("document.getElementById('mp-timer-mode').textContent")
+        check("the match line names the limit, the health and the ammo", "bows only" in line.lower() and "50 hp" in line.lower() and "unlimited ammo" in line.lower(), line)
+        check("the 50 health match runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
-         "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
+         "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
 
