@@ -826,6 +826,7 @@
   #phone-gate .pg-head { font: 700 18px var(--font-display); text-transform: uppercase; letter-spacing: 1px; color: var(--gold); margin: 0 0 4px; }
   #phone-gate .pg-sub { font-size: 14px; color: var(--text-2); margin: 0 0 16px; }
   #phone-gate .btn { font-size: 14px; padding: 9px 16px; }
+  #phone-gate .pg-credit { font: 600 10px var(--font-display); letter-spacing: 3px; color: var(--text-4); margin: 16px 0 0; }
   #pg-map { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center;
     font: 700 11px var(--font-display); letter-spacing: 4px; text-transform: uppercase; color: var(--text-2); text-shadow: 0 1px 3px var(--black); }
   #pg-fade { position: absolute; inset: 0; background: var(--black); opacity: 1; transition: opacity 0.9s; }
