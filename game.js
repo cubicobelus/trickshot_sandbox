@@ -10842,6 +10842,7 @@
   function hostStartRound() {
     net.botBolts = [];   // (a bot's crossbow bolts still in the air)
     net.botNades = [];   // (and its grenades, waiting to go off)
+    net.botBlasts = [];  // (and its launcher grenades and rockets in flight)
     let mapId = net.pendingMap === "random" ? pickRandomMap(currentMap.id) : MAPS[net.pendingMap] ? net.pendingMap : "arena";
     if (net.pendingKoth && net.pendingSub !== "race" && !MAPS[mapId].hill) mapId = MAP_ORDER.find((i) => MAPS[i].hill) || mapId;   // King of the Hill needs a hill
     if (net.pendingRange) mapId = "range";   // and the range is its own map
@@ -11290,7 +11291,7 @@
     }
     if (net.phase === "play" && net.sub === "dm" && !counting) {
       if (net.practice || net.fill > 0) for (let left = dt; left > 0; left -= 0.05) botsThink(Math.min(left, 0.05), now);
-      hostBotBolts(now); hostBotNades(now);
+      hostBotBolts(now); hostBotNades(now); hostBotBlasts(dt);
       if (net.koth) hostHillTick(dt);
       if (net.ctf) hostCtfTick(dt);
       if (net.br) hostBrTick(dt);
@@ -11360,7 +11361,7 @@
   // standing still or running straight at a bot is easy to hit, strafing is hard, and flat-out strafing and jumping is only rarely hit
   BOT_LEVELS.easy.lag = 0.30; BOT_LEVELS.medium.lag = 0.20; BOT_LEVELS.hard.lag = 0.085;
   BOT_LEVELS.dummy = { react: 9999, err: 90, turn: 0, head: 0, speed: 0, burst: [1, 1], pause: [99, 99], hop: 0 };   // the range: stands still, never fires
-  const BOT_PREFER = { rifle: 34, ar: 18, ak: 18, shotgun: 7, pistol: 14, smg: 11, dmr: 28, burst: 24, lmg: 20, crossbow: 32, revolver: 16, dual: 9, railgun: 40, minigun: 18, sawed: 5, combat: 8, mpistol: 9, bow: 30, knife: 1.6 };   // the distance each gun likes to fight at (the knife: right up close)
+  const BOT_PREFER = { rifle: 34, ar: 18, ak: 18, shotgun: 7, pistol: 14, smg: 11, dmr: 28, burst: 24, lmg: 20, crossbow: 32, revolver: 16, dual: 9, railgun: 40, minigun: 18, sawed: 5, combat: 8, mpistol: 9, bow: 30, launcher: 16, rpg: 18, knife: 1.6 };   // the distance each gun likes to fight at (the knife: right up close)
   // What a mode asks of its bots, on top of their level (L3). Hill bots defend the hill harder: on it they react and aim a fifth better.
   // Battle royale bots are more cautious: they get well inside the circle early, hang back from fights, and fall back when hurt.
   const BOT_MODE = { koth: { holdReact: 0.8, holdErr: 0.8 }, br: { margin: 12, prefer: 1.3, retreatHp: 45 } };
@@ -11398,9 +11399,10 @@
     const g = p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg];   // (past the last gun a bot takes the knife and goes for the win)
     p.ai.gun = g; p.g = WEAPON_ORDER.indexOf(g); p.rl = 0; p.ai.ammo = g === "knife" ? 999 : baseMag(g); p.ai.reloadT = 0; p.at = randomAttachCode(g);
   }
-  // a bot's gun for a life: any of BOT_GUNS the match allows, else the knife (one place to change when bots learn more guns)
+  // a bot's gun for a life: any of BOT_GUNS the match allows, else the knife (one place to change when bots learn more guns).
+  // With a gun limit the bots take any allowed gun, the launcher and RPG too (the Explosives preset); with no limit they leave those two alone.
   function botPickGun() {
-    const ok = BOT_GUNS.filter(gunAllowed);
+    const ok = (gunLimited() ? GUNS : BOT_GUNS).filter(gunAllowed);
     return ok.length ? ok[Math.floor(Math.random() * ok.length)] : "knife";
   }
   function botReset(p, spawn) {
@@ -12004,8 +12006,152 @@
     }
   }
 
+  // ---- the launcher and the RPG for bots ----
+  // The shot is a real projectile the host flies itself (net.botBlasts), stepped like a player's grenade or rocket is on a screen (same BLAST numbers, bounce,
+  // fuse and splash), and everyone sees it as a remote grenade (a "throw" message). Before firing, the bot flies the same shot once against the walls
+  // (a dry run): if it would go off within its own splash, or a wall eats it, it does not fire.
+  const BOT_BLAST_SAFE = 0.7;   // metres beyond the splash radius the burst must be from the bot
+  const _bbN = new THREE.Vector3(), _bbP = new THREE.Vector3(), _bbD = new THREE.Vector3();
+  function botBlastNew(p, kind, x, y, z, vx, vy, vz) { return { p, kind, x, y, z, vx, vy, vz, age: 0, rollAt: 0 }; }
+  // one step of a bot's blast; true when it goes off. `live`: also goes off on a player it hits
+  function botBlastStep(b, dt, live, now) {
+    const B = BLAST[b.kind], rocket = !!B.rocket, rad = rocket ? 0.05 : GREN_RADIUS;
+    b.age += dt;
+    if (b.age >= B.fuse) return true;
+    b.vy -= B.gravity * dt;
+    const sx = b.vx * dt, sy = b.vy * dt, sz = b.vz * dt, len = Math.hypot(sx, sy, sz);
+    if (len < 1e-6) return false;
+    _botRay.origin.set(b.x, b.y, b.z); _botRay.direction.set(sx / len, sy / len, sz / len);
+    const d = _botRay.direction;
+    let hitDist = len + rad, wall = false;
+    for (const list of [wallBoxes, floorBoxes()]) for (const box of list) {
+      if (!rayHitBox(_botRay, box, _botHit)) continue;
+      const dd = _botRay.origin.distanceTo(_botHit);
+      if (dd < hitDist) { hitDist = dd; wall = true; _bbP.copy(_botHit); if (box.round && _botHit.y < box.max.y - 0.02) _bbN.set(_botHit.x - box.round.x, 0, _botHit.z - box.round.z).normalize(); else boxFaceNormal(box, _botHit, _bbN); }
+    }
+    if (d.y < 0) { const t = (b.y - FLOOR_Y) / -d.y; if (t >= 0 && t < hitDist) { hitDist = t; wall = true; _bbP.copy(_botRay.origin).addScaledVector(d, t); _bbN.set(0, 1, 0); } }
+    if (live) for (const v of net.players.values()) {   // a direct hit on anyone but the shooter goes off at once
+      if (v === b.p || !v.alive || now < v.protectUntil || (net.teams && v.team === b.p.team)) continue;
+      const cx = v.x - b.x, cz = v.z - b.z, s2 = sx * sx + sz * sz;
+      const t = s2 > 1e-9 ? Math.min(Math.max((cx * sx + cz * sz) / s2, 0), 1) : 0;
+      if (Math.hypot(cx - sx * t, cz - sz * t) > 0.45 + rad) continue;
+      const y = b.y + sy * t;
+      if (y < v.y - rad || y > v.y + 1.8 + rad || t * len >= hitDist) continue;
+      b.x += sx * t; b.y += sy * t; b.z += sz * t;
+      return true;
+    }
+    if (wall && hitDist <= len + rad) {
+      if (rocket) { b.x = _bbP.x + _bbN.x * 0.15; b.y = _bbP.y + _bbN.y * 0.15; b.z = _bbP.z + _bbN.z * 0.15; return true; }
+      b.x = _bbP.x + _bbN.x * (rad + 0.01); b.y = _bbP.y + _bbN.y * (rad + 0.01); b.z = _bbP.z + _bbN.z * (rad + 0.01);
+      const vn = b.vx * _bbN.x + b.vy * _bbN.y + b.vz * _bbN.z;
+      if (vn < 0) {
+        if (_bbN.y > 0.6 && Math.abs(vn) < 2.2) {   // too slow to bounce: it rolls
+          const k = Math.max(0, 1 - ROLL_DRAG * Math.min(b.age - b.rollAt, 0.12));
+          b.vx = (b.vx - _bbN.x * vn) * k; b.vy = (b.vy - _bbN.y * vn) * k; b.vz = (b.vz - _bbN.z * vn) * k;
+        } else {
+          const kk = -(1 + B.bounce * 0.85) * vn;   // (a screen's grenade is an egg that bounces a little differently each time; this is its average)
+          b.vx += _bbN.x * kk; b.vy += _bbN.y * kk; b.vz += _bbN.z * kk;
+          const vn2 = b.vx * _bbN.x + b.vy * _bbN.y + b.vz * _bbN.z;
+          b.vx -= (b.vx - _bbN.x * vn2) * 0.2; b.vy -= (b.vy - _bbN.y * vn2) * 0.2; b.vz -= (b.vz - _bbN.z * vn2) * 0.2;
+        }
+        b.rollAt = b.age;
+      }
+      return false;
+    }
+    b.x += sx; b.y += sy; b.z += sz;
+    return false;
+  }
+  // where a shot would go off against the walls alone (no players): { x, y, z, t }
+  // (near: the closest it came to the point ax, ay, az on the way)
+  function botBlastDry(p, kind, x, y, z, vx, vy, vz, ax, ay, az) {
+    const b = botBlastNew(p, kind, x, y, z, vx, vy, vz);
+    let near = Infinity;
+    for (let i = 0; i < 300; i++) {
+      if (botBlastStep(b, 1 / 40, false, 0)) break;
+      near = Math.min(near, Math.hypot(b.x - ax, b.y - ay, b.z - az));
+    }
+    return { x: b.x, y: b.y, z: b.z, t: b.age, near };
+  }
+  function botBlastBurst(b, now) {
+    const kind = b.kind, R = DAMAGE[kind].radius, o = [r2(b.x), r2(b.y), r2(b.z)];
+    hostBroadcast({ t: "blast", id: b.p.id, o, k: kind });
+    for (const v of net.players.values()) {
+      if (!v.alive || now < v.protectUntil || (net.teams && v.team === b.p.team && v !== b.p)) continue;
+      const d = Math.hypot(v.x - b.x, v.y + 0.9 - b.y, v.z - b.z);
+      if (d > R || !botLineClear(b.x, b.y + 0.3, b.z, v.x, v.y + 0.9, v.z)) continue;
+      hostDealDamage(b.p, v, blastDamage(d, kind), { g: kind, pts: 150, tags: [], head: false });
+      if (net.phase !== "play") break;
+    }
+  }
+  function hostBotBlasts(dt) {
+    const list = net.botBlasts;
+    if (!list || !list.length) return;
+    if (net.phase !== "play") { list.length = 0; return; }
+    const now = nowMs();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const b = list[i];
+      let gone = false;
+      for (let left = Math.min(dt, 0.25); left > 1e-6 && !gone; left -= 1 / 60) gone = botBlastStep(b, Math.min(left, 1 / 60), true, now);
+      if (!gone) continue;
+      list.splice(i, 1);
+      botBlastBurst(b, now);
+      if (net.phase !== "play") { list.length = 0; return; }
+    }
+  }
+  // Aim and fire a bot's launcher or RPG. Both lead the target by the flight time (as well as the level's lag allows: lead quality 1 - 1.8 x lag), aim at
+  // the ground under a target standing on one (the splash does the work) and at the body of one in the air, and are off by an aim error that grows with
+  // the target's speed. The RPG flies straight (a hair of drop). The launcher's grenade mostly works by hitting its target (it goes off on one, and its
+  // 1.8 s fuse carries it a long way past a miss), so it solves the low lob to the lower body, 0.5 m short so a bounce off the floor still carries it
+  // in (the high lob always outlasts the fuse, so it is never used), and gives up beyond about 36 m. Returns after setting the next try.
+  function botFireBlast(p, tgt, dist, now) {
+    const ai = p.ai, L = ai.lvl, g = ai.gun, w = WEAPONS[g], B = BLAST[g], R = DAMAGE[g].radius, rocket = !!B.rocket;
+    if (dist < 2.8 && Math.abs(tgt.y - p.y) < 2.2) {   // right on top of it: the knife
+      p.g = WEAPON_ORDER.indexOf("knife");
+      p.lastFireAt = now; p.protectUntil = 0;
+      ai.fireT = WEAPONS.knife.fireRate * 1.1 + rnd(0, 0.15);
+      hostBroadcast({ t: "swing", id: p.id });
+      if (Math.random() < 0.85) hostDealDamage(p, tgt, KNIFE_SWING_DMG, { pts: 100, tags: [], head: false, knife: true, g: "knife" });
+      return;
+    }
+    p.g = WEAPON_ORDER.indexOf(g);
+    const ox = p.x, oy = p.y + 1.5, oz = p.z;
+    const lead = Math.max(0.25, 1 - (L.lag || 0.2) * 1.8), airborne = Math.abs(ai.tvy) > 1.5 || tgt.y > currentGroundY(tgt.x, tgt.z, tgt.y + CFG.stepHeight) + 0.3;
+    const errRad = L.err * (ai.errK || 1) * Math.PI / 180 * (1 + ai.tspd / 24);
+    const ay = rocket ? (airborne ? tgt.y + 0.9 : tgt.y + 0.1) : (airborne ? tgt.y + 0.9 : tgt.y + 0.6);
+    const speed = B.speed;
+    let T = Math.hypot(tgt.x - ox, ay - oy, tgt.z - oz) / speed, px = tgt.x, pz = tgt.z, py = ay, yaw = 0, elev = 0, ok = true;
+    for (let it = 0; it < 4 && ok; it++) {
+      px = tgt.x + ai.tvx * T * lead; pz = tgt.z + ai.tvz * T * lead; py = airborne ? ay + ai.tvy * T * lead * 0.5 : ay;
+      const hd = Math.hypot(px - ox, pz - oz);
+      yaw = Math.atan2(px - ox, pz - oz);
+      if (rocket) { elev = Math.atan2(py - oy + 0.5 * B.gravity * T * T, hd); T = Math.hypot(px - ox, py - oy, pz - oz) / speed; }
+      else {
+        const D = Math.max(hd - 0.5, 1), H = py - oy, disc = speed ** 4 - B.gravity * (B.gravity * D * D + 2 * H * speed * speed);
+        if (disc < 0) { ok = false; break; }
+        elev = Math.atan((speed * speed - Math.sqrt(disc)) / (B.gravity * D));   // the low arc
+        T = D / (speed * Math.cos(elev));
+        if (T > 1.65) ok = false;   // (it would still be climbing when the fuse runs out)
+      }
+    }
+    if (!ok) { ai.fireT = 0.3; return; }   // out of reach: it keeps closing in
+    yaw += gauss() * errRad; elev += gauss() * errRad;
+    const ch = Math.cos(elev), vx = Math.sin(yaw) * ch * speed, vy = Math.sin(elev) * speed, vz = Math.cos(yaw) * ch * speed;
+    const sx = ox + Math.sin(yaw) * 0.5, sy = oy - 0.05, sz = oz + Math.cos(yaw) * 0.5;   // (out of the muzzle, a little ahead of the eye)
+    const burst = botBlastDry(p, g, sx, sy, sz, vx, vy, vz, px, py, pz);
+    const self = Math.min(Math.hypot(burst.x - p.x, burst.y - (p.y + 0.9), burst.z - p.z), Math.hypot(px - p.x, py - (p.y + 0.9), pz - p.z));
+    const off = rocket ? Math.hypot(burst.x - px, burst.y - py, burst.z - pz) : burst.near;   // (a rocket must go off by the target, a grenade must at least pass it)
+    if (self < R + BOT_BLAST_SAFE || off > (rocket ? R * 1.2 : 1.6)) { ai.fireT = 0.25; return; }   // would catch itself, or a wall eats the shot
+    if (!(net.rules && net.rules.ammo)) ai.ammo--;
+    p.lastFireAt = now; p.protectUntil = 0; p.yaw = ai.aimYaw = yaw + Math.PI; p.pitch = ai.aimPitch = elev;
+    ai.fireT = w.fireRate * 1.08 + rnd(0.05, 0.3) * (L.react / 0.4);
+    if (ai.ammo <= 0) { ai.reloadT = (w.reload && w.reload.time) || BOT_RELOAD; p.rl = 1; ai.fireT = 0.4; }
+    hostBroadcast({ t: "throw", id: p.id, o: [r2(sx), r2(sy), r2(sz)], v: [r2(vx), r2(vy), r2(vz)], b: BLAST_CODE[g] });
+    (net.botBlasts = net.botBlasts || []).push(botBlastNew(p, g, sx, sy, sz, vx, vy, vz));
+  }
+
   function botFire(p, tgt, dist, now) {
     const ai = p.ai, L = ai.lvl, g = ai.gun, w = WEAPONS[g];
+    if (g === "launcher" || g === "rpg") { botFireBlast(p, tgt, dist, now); return; }
     if (g === "knife") {   // the gun game's last level: a bot only stabs once it is next to you
       if (dist > 2.8) { ai.fireT = 0.08; return; }
       p.lastFireAt = now; p.protectUntil = 0;
