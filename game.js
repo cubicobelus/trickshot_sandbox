@@ -15088,6 +15088,8 @@
     cam.rotateZ(-drone.dir * 0.05);   // banked a little into the turn
     const aspect = window.innerWidth / window.innerHeight;
     if (cam.aspect !== aspect) { cam.aspect = aspect; cam.fov = aspect < 1 ? 80 : 62; cam.updateProjectionMatrix(); }   // a phone held upright: wider, so it isn't all floor
+    yawObject.position.copy(cam.position);   // targets turn to face the player: on a phone, the drone (the player is never used here)
+    updateTargets(dt);
     updateMovers();
     updateWater(drone.t);
     clouds.rotation.y += dt * 0.004;
