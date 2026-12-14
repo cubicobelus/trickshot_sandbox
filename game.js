@@ -4192,7 +4192,7 @@
     pistol: {
       name: "DEAGLE", group: pistolGroup,
       restPos: new THREE.Vector3(0.17, -0.203, -0.548), restRot: new THREE.Euler(0.02, -0.06, 0),
-      vmScale: 1.14, hold: { pin: [0, -0.085, 0.06], at: [0.17, -0.3, -0.48] },
+      vmScale: 1.14, hold: { pin: [0, -0.085, 0.06], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.32), adsRot: new THREE.Euler(0, 0, 0),   // front blade between the rear ears
       canADS: true, scope: false, adsZoom: 0.82, fireRate: 0.26, auto: false, isMelee: false, usesAmmo: true,
       magSize: 7, ammoLabel: "ROUNDS", pellets: 1, spread: 0.0035, spreadAds: 0.001, bloom: 0.004, bloomMax: 0.012, bloomRecover: 0.05,
@@ -4362,7 +4362,7 @@
     launcher: {
       name: "LAUNCHER", group: launcherGroup, projectile: "grenade",   // projectile "grenade": it lobs a grenade that bounces and blows up (GREN_*), splash damage in a ball
       restPos: new THREE.Vector3(0.34, -0.212, -0.625), restRot: new THREE.Euler(0.03, -0.07, 0.01),
-      vmScale: 1.03, hold: { pin: [0, -0.085, 0.49], at: [0.34, -0.3, SHOULDER_Z] },
+      vmScale: 1.03, hold: { pin: [0, -0.085, 0.49], at: [0.27, -0.31, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.075, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.8, fireRate: 0.9, auto: false, isMelee: false, usesAmmo: true,
       magSize: 4, ammoLabel: "GRENADES", pellets: 1, spread: 0.012, spreadAds: 0.004, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4389,7 +4389,7 @@
     rpg: {
       name: "RPG", group: rpgGroup, projectile: "rocket",   // projectile "rocket": a fast rocket that goes off on whatever it touches (BLAST.rpg)
       restPos: new THREE.Vector3(0.36, -0.164, -0.615), restRot: new THREE.Euler(0.03, -0.07, 0.01),
-      vmScale: 1.01, hold: { pin: [0, -0.105, 0.49], at: [0.36, -0.27, SHOULDER_Z] },
+      vmScale: 1.01, hold: { pin: [0, -0.105, 0.49], at: [0.28, -0.28, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.105, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.78, fireRate: 1.2, auto: false, isMelee: false, usesAmmo: true,
       magSize: 1, ammoLabel: "ROCKETS", pellets: 1, spread: 0.01, spreadAds: 0.002, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4416,7 +4416,7 @@
     revolver: {
       name: "REVOLVER", group: revolverGroup,
       restPos: new THREE.Vector3(0.17, -0.238, -0.569), restRot: new THREE.Euler(0.02, -0.06, 0),
-      vmScale: 0.89, hold: { pin: [0, -0.07, 0.1], at: [0.17, -0.3, -0.48] },
+      vmScale: 0.89, hold: { pin: [0, -0.07, 0.1], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.33), adsRot: new THREE.Euler(0, 0, 0),   // the front blade between the rear posts
       canADS: true, scope: false, adsZoom: 0.8, fireRate: 0.5, auto: false, isMelee: false, usesAmmo: true,
       fan: { after: 0.35, rate: 0.16, spread: 6 },   // hold the trigger past 0.35 s and the hammer is fanned: a shot every 0.16 s, six times as wide, and worth half
@@ -4513,7 +4513,7 @@
     sawed: {
       name: "DOUBLE BARREL SHOTGUN", group: sawedGroup,
       restPos: new THREE.Vector3(0.27, -0.212, -0.332), restRot: new THREE.Euler(0.03, -0.07, 0.01),
-      vmScale: 1.71, hold: { pin: [0, -0.075, 0.124], at: [0.27, -0.34, SHOULDER_Z] },
+      vmScale: 1.45, hold: { pin: [0, -0.075, 0.124], at: [0.23, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),   // the bead over the rib
       canADS: true, scope: false, adsZoom: 0.88, fireRate: 0.22, auto: false, isMelee: false, usesAmmo: true,   // both barrels can go one after the other
       magSize: 2, ammoLabel: "SHELLS", pellets: 12, spread: 0.13, spreadAds: 0.11, bloom: 0, bloomMax: 0, bloomRecover: 0,
@@ -4543,7 +4543,7 @@
     mpistol: {
       name: "MACHINE PISTOL", group: mpistolGroup,
       restPos: new THREE.Vector3(0.17, -0.18, -0.54), restRot: new THREE.Euler(0.02, -0.06, 0),
-      vmScale: 1.5, hold: { pin: [0, -0.08, 0.04], at: [0.17, -0.3, -0.48] },
+      vmScale: 1.1, hold: { pin: [0, -0.08, 0.04], at: [0.18, -0.29, -0.34] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.85, fireRate: 0.075, auto: true, isMelee: false, usesAmmo: true,
       magSize: 20, ammoLabel: "ROUNDS", pellets: 1, spread: 0.018, spreadAds: 0.012, bloom: 0.004, bloomMax: 0.035, bloomRecover: 0.1,
