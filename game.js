@@ -5986,10 +5986,15 @@
   let gunSaved = null;   // your own gun while a match's gun limit has swapped it
   let netRef = null;   // the room state (set once it exists: the loadout code below runs before it)
   // the room's gun and ammo rules (a bitmask of WEAPON_ORDER indices; 0 is no limit; the knife is always allowed). Not in gun game or the range.
-  const gunLimited = () => netRef && netRef.active && !netRef.gungame && !netRef.range && !!netRef.rules && netRef.rules.guns > 0;
+  // Juggernaut mode: one player has 4 times the health (and a bigger body), a forced minigun, and 80% of the speed; whoever kills them takes over
+  const JUGG_HP_K = 4, JUGG_SPEED_K = 0.8, JUGG_SCALE = 1.2;
+  const isJugg = (id) => !!(netRef && netRef.active && netRef.jugg && netRef.juggId && netRef.juggId === id);
+  const iAmJugg = () => !!(netRef && isJugg(netRef.id));
+  const juggScale = (id) => (isJugg(id) ? JUGG_SCALE : 1);
+  const gunLimited = () => netRef && netRef.active && !netRef.gungame && !netRef.range && !!netRef.rules && netRef.rules.guns > 0 && !iAmJugg();   // (the juggernaut's minigun ignores the match's gun limit)
   const gunAllowed = (id) => !gunLimited() || id === "knife" || ((netRef.rules.guns >> WEAPON_ORDER.indexOf(id)) & 1) === 1;
   const unlAmmo = () => SETTINGS.unlimitedAmmo || (netRef && netRef.active && !!netRef.rules && netRef.rules.ammo === true);   // (your own setting, or the room gives everyone unlimited ammo)
-  const maxHp = () => (netRef && netRef.active && netRef.rules && netRef.rules.hp) || 100;   // full health in this match: 50, 100 or 200
+  const maxHp = (id) => ((netRef && netRef.active && netRef.rules && netRef.rules.hp) || 100) * (id !== undefined && isJugg(id) ? JUGG_HP_K : 1);   // full health in this match: 50, 100 or 200 (4 times that for the juggernaut, when you say whose)
   const loadoutWeapons = () => [SETTINGS.loadout, "knife"];
   let hotbarSlots = {};
   const hotbarKey = (action) => (BINDS[action].find(Boolean) ? inputLabel(BINDS[action].find(Boolean), true) : "");
@@ -7449,14 +7454,14 @@
       if (!player.sliding) {
         // crouched without a slide: a slow, quiet crouch-walk (no sprinting)
         const walkMult = wantsCrouch ? CFG.crouchWalkMult : sprinting ? CFG.sprintMultiplier : 1;
-        accelerate(player.velocity, _wishDir, CFG.groundMaxSpeed * walkMult * heavyK, CFG.groundAccel, dt);
+        accelerate(player.velocity, _wishDir, CFG.groundMaxSpeed * walkMult * heavyK * (iAmJugg() ? JUGG_SPEED_K : 1), CFG.groundAccel, dt);   // (the juggernaut is slower: 80%, with the minigun's own slowing on top)
       } else {
         accelerate(player.velocity, _wishDir, 2.0, 6, dt);
       }
 
       if (jumpHeld) {
         if (bhopping) {
-          const base = CFG.groundMaxSpeed * CFG.sprintMultiplier;
+          const base = CFG.groundMaxSpeed * CFG.sprintMultiplier * (iAmJugg() ? JUGG_SPEED_K : 1);
           const sp = Math.hypot(player.velocity.x, player.velocity.z);
           if (sp > base) {
             const keep = jumpQueued ? CFG.bhopKeep : CFG.bhopKeepHeld;   // jumpQueued: a fresh press, timed
@@ -9545,6 +9550,7 @@
     if (net.sub === "dm" && net.ctf) return "Capture the flag";
     if (net.sub === "dm" && net.range) return "Shooting range";
     if (net.sub === "dm" && net.gungame) return "Gun game";
+    if (net.sub === "dm" && net.jugg) return "Juggernaut";
     if (net.sub === "dm" && net.koth) return net.teams ? "Team King of the Hill" : "King of the Hill";
     return net.sub === "dm" && net.teams ? "Team Deathmatch" : SUB_NAMES[net.sub];
   }
@@ -9591,6 +9597,7 @@
     rules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false, guns: 0, hp: 100, ammo: false }, pendingRules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: true, guns: 0, hp: 100, ammo: false },   // the host's match rules
     br: false, pendingBr: false, zc: [0, 0],   // battle royale: one life, and a safe zone that closes in (its centre; its size comes from the round clock)
     ctf: false, pendingCtf: false, flags: [{ s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }, { s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }], caps: [0, 0],   // capture the flag: each flag (s: 0 home, 1 carried, 2 dropped; where; who has it; the drop timer) and the captures
+    jugg: false, pendingJugg: false, juggId: "",   // juggernaut: one player (juggId) has 4x health and a minigun; whoever kills them takes over
     gungame: false, pendingGun: false,   // gun game: every kill swaps your gun; a kill with the knife at the end wins
     range: false, pendingRange: false,   // the shooting range: dummies that stand still and never shoot back (practice only)
     koth: false, pendingKoth: false, hs: [0, -1], teamHill: [0, 0],   // King of the Hill: who holds the hill (0 empty, 1 held, 2 contested; who), and each team's time on it
@@ -9643,6 +9650,7 @@
     range: "Stationary dummies stand at set distances and never shoot back. Every hit shows its damage, they heal fast and come back after a kill, and the corner shows what your gun does. Practice only.",
     br: "One life each. A safe circle closes in over the round and anyone outside it takes damage that gets worse; the last player standing wins. Kills still count, and there are no respawns.",
     ctf: "Two teams, a flag each. Touch their flag to pick it up and bring it back to your own flag while yours is home to score. Kill the carrier and it drops; touch your own dropped flag to send it home. First to the captures wins (the first-to number divided by 5).",
+    jugg: "One player is the juggernaut: much more health, a minigun, and a slower walk. Kill the juggernaut and you become it. You only score kills you make as the juggernaut, so everyone else is hunting the one who is scoring. First to the score wins.",
     gungame: "Everyone starts with the same gun and every kill gives you the next one, from a ladder of random guns picked each game (you choose which guns below), then the knife. A kill with the knife wins. Get knifed and you drop a level.",
     dm: "Targets are off. 100 health: the sniper kills in one hit, other guns take a few, and health comes back slowly if you stay out of the fight. Only kills score, with your trick multipliers.",
   };
@@ -9699,6 +9707,7 @@
     net.pendingCtf = value === "ctf";
     net.pendingBr = value === "br";
     net.pendingGun = value === "gungame";
+    net.pendingJugg = value === "jugg";
     net.pendingLimit = Math.max(0, Math.min(parseInt(limit, 10) || 0, 999));
   }
 
@@ -9800,6 +9809,24 @@
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, toneMapped: false }));
     spr.scale.set(1.7, 0.425, 1);
     spr.position.y = 2.35;
+    return spr;
+  }
+
+  // the juggernaut's marker: a gold crown over the name, drawn once and shared
+  let juggMarkTex = null;
+  function makeJuggMarker() {
+    if (!juggMarkTex) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d");
+      g.beginPath(); g.moveTo(8, 50); g.lineTo(8, 22); g.lineTo(20, 34); g.lineTo(32, 12); g.lineTo(44, 34); g.lineTo(56, 22); g.lineTo(56, 50); g.closePath();
+      g.lineJoin = "round"; g.lineWidth = 6; g.strokeStyle = "rgba(0,0,0,0.75)"; g.stroke();
+      g.fillStyle = "#ffd24a"; g.fill();
+      g.fillStyle = "rgba(0,0,0,0.35)"; g.fillRect(8, 44, 48, 6);
+      juggMarkTex = srgbTex(new THREE.CanvasTexture(c));
+    }
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: juggMarkTex, transparent: true, toneMapped: false, depthTest: false }));
+    spr.scale.set(0.5, 0.5, 1); spr.position.y = 2.85; spr.renderOrder = 5; spr.visible = false;
     return spr;
   }
 
@@ -10077,6 +10104,8 @@
     g.userData.walk = 0; g.userData.spd = 0;
     g.userData.tag = makeNameTag(p.name, p.color);
     g.add(g.userData.tag);
+    g.userData.jmark = makeJuggMarker();
+    g.add(g.userData.jmark);
     scene.add(g);
     return g;
   }
@@ -10169,9 +10198,10 @@
       const m = p.mesh, fu = m.userData;
       if (p.blindT > 0 && p.alive) { p.blindT -= dt; fu.glow.visible = p.blindT > 0; fu.glow.material.opacity = Math.min(1, Math.max(p.blindT, 0) / 1.1); }
       else if (fu.glow.visible) fu.glow.visible = false;
+      fu.jmark.visible = p.alive && isJugg(p.id);   // the juggernaut wears a crown over the name
       if (!p.alive) {   // shot dead: they fall over backwards, lie there a moment, then go
         if (p.ropeSet) p.ropeSet.rope.visible = p.ropeSet.head.visible = false;
-        if (fu.deadT === undefined) { fu.deadT = 0; fu.deadRoll = (Math.random() - 0.5) * 0.8; fu.tag.visible = false; }
+        if (fu.deadT === undefined) { fu.deadT = 0; fu.deadRoll = (Math.random() - 0.5) * 0.8; fu.tag.visible = false; fu.jmark.visible = false; }
         fu.deadT += dt;
         m.visible = fu.deadT < AV_DEATH_TIME;
         const u = Math.min(fu.deadT / 0.5, 1);
@@ -10193,8 +10223,8 @@
       }
       m.userData.pivot.rotation.x = p.pitch + fu.flinch * 0.3;
       if (p.atBuilt !== p.at) refreshAvatarAttachments(p);
-      const squash = p.sl ? 0.62 : 1;
-      m.scale.y += (squash - m.scale.y) * k;
+      const squash = p.sl ? 0.62 : 1, big = juggScale(p.id);   // (the juggernaut is a fifth bigger)
+      m.scale.y += (squash * big - m.scale.y) * k; m.scale.x += (big - m.scale.x) * k; m.scale.z += (big - m.scale.z) * k;
       {   // legs: swing with how fast they are moving (the position we draw, over the time between frames)
         const ud2 = m.userData, mv = Math.hypot(m.position.x - (ud2.lx === undefined ? m.position.x : ud2.lx), m.position.z - (ud2.lz === undefined ? m.position.z : ud2.lz)) / Math.max(dt, 1e-3);
         ud2.lx = m.position.x; ud2.lz = m.position.z;
@@ -10257,7 +10287,7 @@
       if (p.id === net.id || !p.alive || !p.mesh) continue;
       if (net.teams && localPlayer() && p.team === localPlayer().team) continue;   // shots pass through teammates
       const f = p.mesh.position;
-      const c = p.sl ? 0.62 : 1;
+      const sc = juggScale(p.id), c = (p.sl ? 0.62 : 1) * sc;   // (a juggernaut's body and head are bigger too)
       let hit = null, head = false;
 
       // head first: a small sphere on top of the body
@@ -10265,13 +10295,13 @@
       const ht = hx * d.x + hy * d.y + hz * d.z;
       if (ht > 0 && ht < maxDist) {
         const px = hx - d.x * ht, py = hy - d.y * ht, pz = hz - d.z * ht;
-        if (px * px + py * py + pz * pz < 0.27 * 0.27) { hit = ht; head = true; }
+        if (px * px + py * py + pz * pz < 0.27 * 0.27 * sc * sc) { hit = ht; head = true; }
       }
       if (hit === null) {
         _rsA.set(f.x, f.y + 0.4 * c, f.z);
         _rsB.set(f.x, f.y + 1.35 * c, f.z);
         const r = rayAxisDistance(o, d, _rsA, _rsB);
-        if (r.dist < 0.42 && r.t > 0 && r.t < maxDist) hit = r.t;
+        if (r.dist < 0.42 * sc && r.t > 0 && r.t < maxDist) hit = r.t;
       }
       if (hit !== null && hit < best.dist) {
         best = { p, dist: hit, head, point: new THREE.Vector3().copy(o).addScaledVector(d, hit) };
@@ -10302,7 +10332,7 @@
         id: String(raw.id).slice(0, 64), name: String(raw.name).replace(/[^\w \-]/g, "").slice(0, 14) || "Player",
         color: Number.isInteger(raw.color) && raw.color >= 0 && raw.color <= 0xffffff ? raw.color : 0xa0a0a8,
         score: num(raw.score), kills: num(raw.kills), deaths: num(raw.deaths), hill: Math.max(0, num(raw.hill)), gg: Math.max(0, Math.min(num(raw.gg), 12)), caps: Math.max(0, Math.min(num(raw.caps), 99)), at: typeof raw.at === "string" && AT_CODE_OK.test(raw.at) ? raw.at : "", heads: Math.max(0, num(raw.heads)), dmg: Math.max(0, num(raw.dmg)), best: Math.max(0, num(raw.best)), bstreak: Math.max(0, num(raw.bstreak)), alive: raw.alive === true,
-        hp: Math.max(0, Math.min(Number.isFinite(raw.hp) ? raw.hp : maxHp(), maxHp())),
+        hp: Math.max(0, Math.min(Number.isFinite(raw.hp) ? raw.hp : maxHp(String(raw.id).slice(0, 64)), maxHp(String(raw.id).slice(0, 64)))),
         team: raw.team === 0 || raw.team === 1 ? raw.team : -1, bot: raw.b === 1,
       };
       seen.add(e.id);
@@ -10362,7 +10392,7 @@
   let dmgFadeTimer = 0;
   function showDamage(byId, lost) {
     dmgFlashEl.style.transition = "none";
-    dmgFlashEl.style.opacity = Math.min(0.2 + lost / maxHp() * 0.6, 0.75).toFixed(2);
+    dmgFlashEl.style.opacity = Math.min(0.2 + lost / maxHp(net.id) * 0.6, 0.75).toFixed(2);
     const by = net.players.get(byId);
     if (by && by.mesh) {
       const dx = by.mesh.position.x - yawObject.position.x, dz = by.mesh.position.z - yawObject.position.z;
@@ -10500,6 +10530,8 @@
     net.teams = m.teams === true;
     net.koth = m.koth === true;
     net.br = m.br === true;
+    net.jugg = m.jugg === true;
+    net.juggId = net.jugg && typeof m.jg === "string" ? m.jg.slice(0, 64) : "";
     if (Array.isArray(m.zc)) net.zc = [Number(m.zc[0]) || 0, Number(m.zc[1]) || 0];
     net.ctf = m.ctf === true;
     applyCtf(m);
@@ -10533,7 +10565,7 @@
         const off = m.tt - nowMs() / 1000;
         net.ttOffset = net.ttSynced ? net.ttOffset + (off - net.ttOffset) * 0.25 : off;
         net.ttSynced = true;
-        if (net.role === "client") net.sub = m.sub;
+        if (net.role === "client") { net.sub = m.sub; if (net.jugg) net.juggId = typeof m.jg === "string" ? m.jg.slice(0, 64) : net.juggId; }
         applyHill(m);
         applyCtf(m);
         syncPlayers(m.p);
@@ -10628,7 +10660,7 @@
 
       case "hp": {
         const p = net.players.get(m.id);
-        const hp = Math.max(0, Math.min(Number(m.hp) || 0, maxHp()));
+        const hp = Math.max(0, Math.min(Number(m.hp) || 0, maxHp(m.id)));
         if (m.by === net.id) { spawnDamageNumber(p, Math.max(0, Math.min(Number(m.dmg) || 0, 999)), !!m.head, false); lifeLog.dealt.set(m.id, (lifeLog.dealt.get(m.id) || 0) + (Number(m.dmg) || 0)); }
         if (p) {
           const lost = Math.max(0, p.hp - hp);
@@ -10673,6 +10705,20 @@
         break;
       }
 
+      case "jugg": {   // someone is the juggernaut now (the host says who): full health for them, and everyone's marker, gun and speed follow
+        const id = typeof m.id === "string" ? m.id.slice(0, 64) : "", was = net.juggId;
+        net.juggId = id;
+        const q = net.players.get(id);
+        if (q) q.hp = maxHp(id);
+        if (q && id !== was) {
+          feedLine("<b>" + esc(q.name) + "</b> is the juggernaut");
+          if (id === net.id) { showKillBanner("YOU ARE THE JUGGERNAUT", "4x health \u00b7 minigun \u00b7 slower", false); playHitSound(1.4); }
+        }
+        ggSync(); gunRuleSync();
+        mpRefreshHud(); mpRefreshScoreboard();
+        break;
+      }
+
       case "ctf": {   // a flag was taken, dropped, returned or captured
         if (typeof m.e !== "string") break;
         const who = net.players.get(m.id), nm = who ? esc(who.name) : "someone", team = m.tm === 0 || m.tm === 1 ? m.tm : 0;
@@ -10687,7 +10733,7 @@
       case "respawn": {
         const p = net.players.get(m.id);
         if (!Array.isArray(m.pos) || !Number.isFinite(m.pos[0]) || !Number.isFinite(m.pos[1])) break;
-        if (p) { p.alive = true; p.hp = maxHp(); p.x = m.pos[0]; p.y = 0.25; p.z = m.pos[1]; p.snap = true; }
+        if (p) { p.alive = true; p.hp = maxHp(m.id); p.x = m.pos[0]; p.y = 0.25; p.z = m.pos[1]; p.snap = true; }
         if (m.id === net.id) {
           localDead = false;
           lifeLogReset();
@@ -10759,12 +10805,12 @@
   function hostSendRaw(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
   function hostBroadcast(m) { hostSendRaw(m); applyEvent(m); }
   function hostBoardMsg() {
-    return { t: "board", p: boardList(), sub: net.sub, left: net.left, cd: net.cd, phase: net.phase, rl: net.resultsLeft, tt: mpTargetClock(), fl: net.flags.map((f) => [f.s, Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100, Math.round(f.z * 100) / 100, f.c]), cp: net.caps, hs: net.hs, th: [Math.round(net.teamHill[0] * 10) / 10, Math.round(net.teamHill[1] * 10) / 10] };
+    return { t: "board", p: boardList(), sub: net.sub, left: net.left, cd: net.cd, phase: net.phase, rl: net.resultsLeft, tt: mpTargetClock(), fl: net.flags.map((f) => [f.s, Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100, Math.round(f.z * 100) / 100, f.c]), cp: net.caps, hs: net.hs, th: [Math.round(net.teamHill[0] * 10) / 10, Math.round(net.teamHill[1] * 10) / 10], jg: net.juggId };
   }
   function hostBroadcastBoard() { hostBroadcast(hostBoardMsg()); }
   function roundMsg(fresh) {
     return {
-      t: "round", cd: net.cd, gp: net.ggp, map: net.map, sub: net.sub, teams: net.teams, koth: net.koth, br: net.br, zc: net.zc, ctf: net.ctf, fl: net.flags.map((f) => [f.s, f.x, f.y, f.z, f.c]), cp: net.caps, rules: net.rules, hs: net.hs, th: net.teamHill, limit: net.limit, left: net.left, phase: net.phase, rl: net.resultsLeft, fresh: !!fresh, p: boardList(),
+      t: "round", cd: net.cd, gp: net.ggp, jugg: net.jugg, jg: net.juggId, map: net.map, sub: net.sub, teams: net.teams, koth: net.koth, br: net.br, zc: net.zc, ctf: net.ctf, fl: net.flags.map((f) => [f.s, f.x, f.y, f.z, f.c]), cp: net.caps, rules: net.rules, hs: net.hs, th: net.teamHill, limit: net.limit, left: net.left, phase: net.phase, rl: net.resultsLeft, fresh: !!fresh, p: boardList(),
       targets: net.sub === "race" ? targets.map(serializeTarget) : null, tt: mpTargetClock(),
     };
   }
@@ -10833,7 +10879,8 @@
     const spots = currentMap.rangeSpots;
     const s = net.range && p.bot && spots ? spots[Math.max(0, p.botIndex) % spots.length] : pickSpawn(p.id, opening);
     p.alive = true; p.x = s[0]; p.y = 0.25; p.z = s[1]; p.spawnX = s[0]; p.spawnZ = s[1];
-    p.hp = maxHp(); p.lastDamageAt = -1e9;
+    if (net.jugg && net.phase === "play" && !net.players.has(net.juggId)) net.juggId = p.id;   // nobody was left to take over: the next one up is the juggernaut
+    p.hp = maxHp(p.id); p.lastDamageAt = -1e9;
     if (p.bot) botReset(p, s);
     p.protectUntil = net.sub === "dm" && !net.range && !opening ? nowMs() + PROTECT_MS : 0;   // safe for a second after a respawn, or until you shoot (the first spawn of a round has the 3-2-1 instead)
     hostBroadcast({ t: "respawn", id: p.id, pos: s, op: opening ? 1 : 0 });
@@ -10854,6 +10901,8 @@
     net.koth = net.sub === "dm" && net.pendingKoth;
     net.range = net.sub === "dm" && net.pendingRange;
     net.gungame = net.sub === "dm" && net.pendingGun;
+    net.jugg = net.sub === "dm" && net.pendingJugg && !net.gungame && !net.teams && !net.range;
+    net.juggId = "";
     net.ggp = net.gungame ? makeGgPreset() : "";
     net.br = net.sub === "dm" && net.pendingBr;
     net.zc = net.br ? [(Math.random() * 2 - 1) * CFG.arenaHalfSize * 0.25, (Math.random() * 2 - 1) * CFG.arenaHalfSize * 0.25] : [0, 0];
@@ -10877,11 +10926,12 @@
       if (q.color !== was && q.mesh) disposeAvatar(q);   // the model and the name tag are rebuilt in the new colour
       ensureAvatar(q);
     }
+    if (net.jugg) { const all = [...net.players.keys()]; net.juggId = all[Math.floor(Math.random() * all.length)] || ""; }   // a random player starts as the juggernaut
     net.phase = "play";
     net.cd = net.range ? 0 : 3;   // the 3-2-1 (the range has none: it is practice)
     net.left = net.range ? 3599 : ROUND_SECONDS;
     net.resultsLeft = 0;
-    for (const p of net.players.values()) { p.score = 0; p.kills = 0; p.deaths = 0; p.hill = 0; p.gg = 0; p.caps = 0; p.heads = 0; p.dmg = 0; p.best = 0; p.streak = 0; p.bstreak = 0; p.alive = true; p.hp = maxHp(); p.lastDamageAt = -1e9; }
+    for (const p of net.players.values()) { p.score = 0; p.kills = 0; p.deaths = 0; p.hill = 0; p.gg = 0; p.caps = 0; p.heads = 0; p.dmg = 0; p.best = 0; p.streak = 0; p.bstreak = 0; p.alive = true; p.hp = maxHp(p.id); p.lastDamageAt = -1e9; }
     if (net.sub === "race") for (const t of targets) { respawnTarget(t); t.userData.respawnTimer = 1.1; }
     hostBroadcast(roundMsg(true));
     net.recentSpawns = [];
@@ -10917,6 +10967,7 @@
     if (!p) return;
     disposeAvatar(p);
     net.players.delete(id);
+    hostJuggLost(id, null);   // (the juggernaut left: someone else is it)
     feedLine("<b>" + esc(p.name) + "</b> left");
     if (!p.bot) hostFillBots();   // a person gone: a bot takes the slot again (this also broadcasts the board)
     hostBroadcastBoard();
@@ -10928,6 +10979,7 @@
   function hostRemoveBot(p) {
     disposeAvatar(p);
     net.players.delete(p.id);
+    hostJuggLost(p.id, null);
   }
   function hostBotToDrop() {   // the bot to remove: from the larger team, so teams stay even
     const bots = [...net.players.values()].filter((q) => q.bot);
@@ -11021,6 +11073,26 @@
     return true;
   }
 
+  // Juggernaut mode (host): who the juggernaut is. The killer of the juggernaut takes over, with full juggernaut health; with no killer (a blast of their own,
+  // leaving the room) a random living player does. If nobody is alive the next player to spawn takes it (hostRespawn).
+  function hostSetJugg(id) {
+    net.juggId = id;
+    const q = net.players.get(id);
+    if (q) { q.hp = maxHp(id); q.lastDamageAt = -1e9; if (q.bot) juggBotGun(q); }
+    hostBroadcast({ t: "jugg", id });
+  }
+  function hostJuggLost(deadId, killer) {
+    if (!net.jugg || net.juggId !== deadId || net.phase !== "play") return;
+    let next = killer && killer.id !== deadId && killer.alive && net.players.get(killer.id) === killer ? killer : null;
+    if (!next) { const pool = [...net.players.values()].filter((q) => q.alive && q.id !== deadId); next = pool[Math.floor(Math.random() * pool.length)] || null; }
+    if (next) hostSetJugg(next.id);
+    else { net.juggId = ""; hostBroadcast({ t: "jugg", id: "" }); }
+  }
+  function juggBotGun(p) {   // a bot juggernaut holds the minigun, stock
+    const ai = p.ai;
+    ai.gun = "minigun"; p.g = WEAPON_ORDER.indexOf("minigun"); p.rl = 0; p.at = ""; ai.ammo = baseMag("minigun"); ai.reloadT = 0; ai.fireT = 0.5; ai.burstLeft = 0; ai.warming = false;
+  }
+
   // damage lands on a player: the hit marker, or the kill if it was the last of their health. `info` carries
   // the points of the shot (paid only on a kill) and whether it was a headshot or a knife
   function hostDealDamage(p, v, dmg, info) {
@@ -11035,22 +11107,25 @@
     if (self) {   // blown up by your own blast: a death, but nobody scores
       v.alive = false; v.diedAt = nowMs(); v.deaths++; v.respawnAt = net.br ? Infinity : nowMs() + (rules.fastResp ? 1000 : net.range ? 1200 : RESPAWN_MS); v.streak = 0;
       hostBroadcast({ t: "kill", k: p.id, v: v.id, w: typeof info.g === "string" ? info.g : "", dmg: Math.round(dmg), pts: 0, tags: [], head: false, knife: false, self: 1 });
+      hostJuggLost(v.id, null);   // (a juggernaut who died with nobody to credit: someone else takes over)
       hostBroadcastBoard();
       return;
     }
     const pts = Math.max(0, Math.min(Number(info.pts) || 0, 20000));   // only a kill scores
     v.alive = false; v.diedAt = nowMs(); v.deaths++; v.respawnAt = net.br ? Infinity : nowMs() + (rules.fastResp ? 1000 : net.range ? 1200 : RESPAWN_MS);
-    p.kills++; p.score += pts;
+    const jScores = !net.jugg || p.id === net.juggId;   // juggernaut mode: only a kill made as the juggernaut scores (killing the juggernaut makes you it, which is the prize)
+    if (jScores) { p.kills++; p.score += pts; }
     if (info.head) p.heads++;
     p.best = Math.max(p.best, pts); p.streak++; p.bstreak = Math.max(p.bstreak, p.streak); v.streak = 0;
-    if (rules.siphon && p.alive && p !== v) { p.hp = maxHp(); hostBroadcast({ t: "hp", id: p.id, hp: maxHp(), by: "", head: false, dmg: 0 }); }   // siphon: a kill refills your health
+    if (rules.siphon && p.alive && p !== v) { p.hp = maxHp(p.id); hostBroadcast({ t: "hp", id: p.id, hp: maxHp(p.id), by: "", head: false, dmg: 0 }); }   // siphon: a kill refills your health
     let ggWin = false;
     if (net.gungame) {
       if (info.knife && v.gg > 0) v.gg--;   // knifed: back a level
       if (p.gg >= ggOrder().length) { ggWin = !!info.knife; if (ggWin) p.gg = ggOrder().length + 1; }   // on the knife: a knife kill wins (bots too: they run up and stab), and that kill is the last of the 11
       else { p.gg++; ggBotGun(p); }
     }
-    hostBroadcast({ t: "kill", k: p.id, v: v.id, w: typeof info.g === "string" ? info.g : "", dmg: Math.round(dmg), pts, tags: Array.isArray(info.tags) ? info.tags.slice(0, 6).map((t) => String(t).slice(0, 40)) : [], head: !!info.head, knife: !!info.knife });
+    hostBroadcast({ t: "kill", k: p.id, v: v.id, w: typeof info.g === "string" ? info.g : "", dmg: Math.round(dmg), pts: jScores ? pts : 0, tags: Array.isArray(info.tags) ? info.tags.slice(0, 6).map((t) => String(t).slice(0, 40)) : [], head: !!info.head, knife: !!info.knife });
+    hostJuggLost(v.id, p);   // (if the victim was the juggernaut, the killer takes over)
     hostBroadcastBoard();
     if (ggWin && net.phase === "play") hostEndRound();
     if (net.limit && !net.koth && !net.ctf && net.phase === "play" && (net.teams ? teamKills(p.team) : p.kills) >= net.limit) hostEndRound();   // the kill limit is reached
@@ -11298,7 +11373,7 @@
       for (const p of net.players.values()) if (!p.alive && now >= p.respawnAt) hostRespawn(p);
       for (const p of net.players.values()) {   // slow healing, only once they've stayed out of the fight
         const regenDelay = net.range ? 1500 : REGEN_DELAY;
-        if (p.alive && p.hp < maxHp() && now - p.lastDamageAt > regenDelay && now - p.lastFireAt > regenDelay) p.hp = Math.min(maxHp(), p.hp + (net.range ? 80 : REGEN_PER_SEC) * dt);
+        if (p.alive && p.hp < maxHp(p.id) && now - p.lastDamageAt > regenDelay && now - p.lastFireAt > regenDelay) p.hp = Math.min(maxHp(p.id), p.hp + (net.range ? 80 : REGEN_PER_SEC) * maxHp(p.id) / maxHp() * dt);   // (the juggernaut heals in proportion to their bigger health)
       }
     }
 
@@ -11407,10 +11482,10 @@
   }
   function botReset(p, spawn) {
     const ai = p.ai;
-    ai.gun = net.gungame ? (p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg]) : botPickGun();
+    ai.gun = net.gungame ? (p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg]) : net.jugg && net.juggId === p.id ? "minigun" : botPickGun();
     p.g = WEAPON_ORDER.indexOf(ai.gun); p.rl = 0;
     ai.ammo = ai.gun === "knife" ? 999 : baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0; ai.nadePlan = null;
-    p.at = randomAttachCode(ai.gun);
+    p.at = net.jugg && net.juggId === p.id ? "" : randomAttachCode(ai.gun);   // (the juggernaut's minigun is stock)
     ai.aimYaw = p.yaw = net.range ? Math.PI : Math.atan2(spawn[0], spawn[1]); ai.aimPitch = p.pitch = 0;   // (a dummy faces the firing line)
     ai.vy = 0; ai.path = []; ai.pi = 0; ai.repath = 0; ai.climb = null; ai.perch = null; ai.perchWait = 6 + Math.random() * 14;
     ai.lift = null; ai.boost = null; ai.seen = null;
@@ -11688,13 +11763,17 @@
       const d = Math.hypot(q.x - p.x, q.z - p.z), score = d + Math.abs(q.y - p.y) * 1.5;   // someone on another level counts as further away
       if (score < bestScore) { bestScore = score; dist = d; tgt = q; }
     }
+    if (tgt && net.jugg && net.juggId && net.juggId !== p.id && tgt.id !== net.juggId) {   // juggernaut mode: everyone gangs up on the juggernaut while they can see it
+      const jq = net.players.get(net.juggId);
+      if (jq && jq.alive && botLineClear(p.x, p.y + 1.6, p.z, jq.x, jq.y + 1.15 * JUGG_SCALE, jq.z) && !smokeBlocks(p.x, p.y + 1.6, p.z, jq.x, jq.y + 1.15 * JUGG_SCALE, jq.z)) { tgt = jq; dist = Math.hypot(jq.x - p.x, jq.z - p.z); }
+    }
     if (!tgt) return;
     // how this bot differs from its level right now: its personality, and what the mode asks of it
     if (ai.trait === undefined) ai.trait = botTraitFor(p);
     const T = ai.trait ? BOT_TRAITS[ai.trait] : null;
     let reactK = (T && T.react) || 1, errK = (T && T.err) || 1, preferK = (T && T.prefer) || 1, retreatHp = (T && T.retreat) || 0;
     const perchK = (T && T.perch) || 1;
-    ai.speedK = (T && T.speed) || 1; ai.sprintK = (T && T.sprint) || 1; ai.hopK = (T && T.hop) || 1;
+    ai.speedK = ((T && T.speed) || 1) * (net.jugg && net.juggId === p.id ? JUGG_SPEED_K : 1); ai.sprintK = (T && T.sprint) || 1; ai.hopK = (T && T.hop) || 1;
     if (net.koth && currentMap.hill && Math.hypot(p.x - currentMap.hill.x, p.z - currentMap.hill.z) < currentMap.hill.r * 1.1) { reactK *= BOT_MODE.koth.holdReact; errK *= BOT_MODE.koth.holdErr; }
     if (net.br) { preferK *= BOT_MODE.br.prefer; retreatHp = Math.max(retreatHp, BOT_MODE.br.retreatHp); }
     ai.reactK = reactK; ai.errK = errK;
@@ -11905,17 +11984,18 @@
 
   // where a shot aimed at `y` (height above the target's feet) really goes: an error angle in both directions,
   // then does that land in the head, the body, or nowhere? Returns "head", "body" or null
-  function botShotLands(dist, errRad, aimHeight, lag) {   // lag: [sideways, vertical] metres of lag at most (the share that applies is random)
+  function botShotLands(dist, errRad, aimHeight, lag, sc) {   // lag: [sideways, vertical] metres of lag at most (the share that applies is random)
     const sgn = () => (Math.random() < 0.5 ? -1 : 1);
     const hx = gauss() * errRad * dist + (lag ? lag[0] * Math.random() * sgn() : 0), vy = aimHeight + gauss() * errRad * dist + (lag ? lag[1] * Math.random() * sgn() : 0);
-    if (Math.hypot(hx, vy - 1.62) < 0.27) return "head";
-    if (Math.abs(hx) < 0.42 && vy > 0.35 && vy < 1.38) return "body";
+    sc = sc || 1;   // (a juggernaut is bigger: the same shape, scaled)
+    if (Math.hypot(hx, vy - 1.62 * sc) < 0.27 * sc) return "head";
+    if (Math.abs(hx) < 0.42 * sc && vy > 0.35 * sc && vy < 1.38 * sc) return "body";
     return null;
   }
 
   // a bot's crossbow bolt: everyone sees it fly, and it only lands if the target is still where it was aimed when it arrives (so it can be dodged)
   function botLaunchBolt(p, tgt, dist, errRad, aimHeight, ox, oy, oz, tx, ty, tz, now, lag) {
-    const land = botShotLands(dist, errRad, aimHeight, lag);
+    const land = botShotLands(dist, errRad, aimHeight, lag, juggScale(tgt.id));
     const flight = Math.max(0.05, Math.hypot(tx, ty, tz) / BOLT_SPEED);
     let vx = tx / flight, vz = tz / flight;
     if (!land) { const side = (Math.random() < 0.5 ? -1 : 1) * rnd(0.8, 1.6) / flight, len = Math.hypot(tx, tz) || 1; vx += -tz / len * side; vz += tx / len * side; }   // a miss goes wide
@@ -12180,7 +12260,7 @@
 
     // everyone sees and hears the shot
     const ox = p.x, oy = p.y + 1.6, oz = p.z;
-    const aimHeight = Math.random() < L.head ? 1.55 : 1.15;
+    const sc = juggScale(tgt.id), aimHeight = (Math.random() < L.head ? 1.55 : 1.15) * sc;
     const tx = tgt.x - ox, ty = tgt.y + aimHeight - oy, tz = tgt.z - oz, tl = Math.hypot(tx, ty, tz) || 1;
     hostBroadcast({ t: "shot", id: p.id, g, o: [r2(ox), r2(oy), r2(oz)], d: [r2(tx / tl * 1000) / 1000, r2(ty / tl * 1000) / 1000, r2(tz / tl * 1000) / 1000], l: r2(tl) });
 
@@ -12193,12 +12273,12 @@
     if (DAMAGE[g].pellets) {
       for (let i = 0; i < DAMAGE[g].pellets; i++) {
         const spread = w.spread * Math.sqrt(Math.random());
-        const land = botShotLands(dist, Math.hypot(errRad, spread * 0.55), aimHeight, lag);
+        const land = botShotLands(dist, Math.hypot(errRad, spread * 0.55), aimHeight, lag, sc);
         if (land) { n++; if (land === "head") h++; }
       }
       if (!n) return;
     } else {
-      const land = botShotLands(dist, errRad, aimHeight, lag);
+      const land = botShotLands(dist, errRad, aimHeight, lag, sc);
       if (!land) return;
       n = 1; h = land === "head" ? 1 : 0;
     }
@@ -12254,6 +12334,7 @@
     { id: "br", name: "Battle royale", short: "One life, a closing zone, last one standing" },
     { id: "ctf", name: "Capture the flag", short: "Take their flag home", flags: true },
     { id: "gungame", name: "Gun game", short: "Every kill swaps your gun; finish with the knife" },
+    { id: "jugg", name: "Juggernaut", short: "One tank with a minigun: kill it to take over" },
     { id: "range", name: "Shooting range", short: "Dummies at set distances: every hit shows its damage", host: false },
   ];
   const modeById = (id) => MODES.find((m) => m.id === id) || MODES[1];
@@ -12293,7 +12374,7 @@
     document.getElementById("mp-card-practice-sub").textContent = "Play offline against AI players";
     document.getElementById("mp-card-host-sub").textContent = "Start a room and share the code";
   }
-  function pendingModeValue() { return net.pendingBr ? "br" : net.pendingCtf ? "ctf" : net.pendingGun ? "gungame" : net.pendingRange ? "range" : net.pendingKoth ? (net.pendingTeams ? "tkoth" : "koth") : net.pendingTeams ? "tdm" : net.pendingSub; }
+  function pendingModeValue() { return net.pendingBr ? "br" : net.pendingCtf ? "ctf" : net.pendingGun ? "gungame" : net.pendingJugg ? "jugg" : net.pendingRange ? "range" : net.pendingKoth ? (net.pendingTeams ? "tkoth" : "koth") : net.pendingTeams ? "tdm" : net.pendingSub; }
   function refreshLobbyLine() {   // in a hosted room: what the next round will be
     if (!mpEls.nextLine) return;
     const m = modeById(pendingModeValue());
@@ -12361,7 +12442,7 @@
     const limitRow = document.getElementById("ps-limit-row");
     limitRow.hidden = mode.id === "race" || mode.id === "range" || mode.id === "gungame" || mode.id === "br";
     document.getElementById("ps-limit").value = String(d.limit);
-    document.getElementById("ps-limit-unit").textContent = mode.flags ? "(divided by 5: " + (d.limit ? Math.max(1, Math.round(d.limit / 5)) + " capture" + (Math.max(1, Math.round(d.limit / 5)) === 1 ? "" : "s") + ")" : "no limit)") : mode.hill ? "(times 5 seconds on the hill" + (d.limit ? ": " + d.limit * 5 + " s)" : ")") : "kills";
+    document.getElementById("ps-limit-unit").textContent = mode.flags ? "(divided by 5: " + (d.limit ? Math.max(1, Math.round(d.limit / 5)) + " capture" + (Math.max(1, Math.round(d.limit / 5)) === 1 ? "" : "s") + ")" : "no limit)") : mode.hill ? "(times 5 seconds on the hill" + (d.limit ? ": " + d.limit * 5 + " s)" : ")") : mode.id === "jugg" ? "kills as the juggernaut" : "kills";
     const fillRow = ps.kind !== "practice" && mode.id !== "race";   // hosted rooms: bots fill empty slots (not in the race)
     document.getElementById("ps-bots-row").hidden = ps.kind !== "practice";
     document.getElementById("ps-fill-row").hidden = !fillRow;
@@ -12529,7 +12610,7 @@
     try { if (net.hostConn) net.hostConn.close(); } catch (e) { /* ignore */ }
     try { if (net.peer) net.peer.destroy(); } catch (e) { /* ignore */ }
     net.peer = null; net.hostConn = null; net.id = null; net.role = null; net.active = false; net.practice = false;
-    net.koth = net.ctf = net.gungame = net.range = net.br = false;   // (a new room must not start out as the last one's mode)
+    net.koth = net.ctf = net.gungame = net.range = net.br = net.jugg = false; net.juggId = "";   // (a new room must not start out as the last one's mode)
   }
 
   function mpLeave(message) {
@@ -12730,6 +12811,7 @@
     }
     if (net.sub === "dm" && net.br) label = "Battle royale" + (ruleText(net.rules) ? " \u00b7 " + ruleText(net.rules) : "");
     if (net.sub === "dm" && net.ctf) label = "Capture the flag \u00b7 " + (net.limit ? "first to " + ctfNeed() : "no limit") + (ruleText(net.rules) ? " \u00b7 " + ruleText(net.rules) : "");
+    if (net.sub === "dm" && net.jugg) { const jp = net.players.get(net.juggId); label = "Juggernaut" + (net.limit ? " \u00b7 first to " + net.limit : "") + (jp ? " \u00b7 " + (jp.id === net.id ? "you are it" : jp.name) : "") + (ruleText(net.rules) ? " \u00b7 " + ruleText(net.rules) : ""); }
     if (net.sub === "dm" && net.gungame) { const me = localPlayer(); label = "Gun game · " + (me ? Math.min(me.gg, ggOrder().length + 1) : 0) + " / " + (ggOrder().length + 1) + " guns" + (ruleText(net.rules) ? " · " + ruleText(net.rules) : ""); }
     mpEls.timerMode.textContent = net.phase === "results" ? "Round over" : label;
     mpEls.roomMode.textContent = modeName();
@@ -12756,24 +12838,29 @@
   // gun game: your gun follows your level (the knife at the end); everything goes back when you leave
   let ggApplied = "", ggSaved = null, ggForcing = false;
   const ggKnife = () => net.active && net.gungame && ggApplied === "knife";
+  // (the juggernaut's forced minigun goes the same way: the loadout locks, stock attachments, and your own gun comes back when someone else takes over)
   function ggSync() {
-    if (!net.active || !net.gungame) { if (ggSaved !== null) ggRestore(); return; }   // (the next round is another mode: your own gun comes back)
+    const jg = net.active && net.jugg && iAmJugg();
+    if (!net.active || (!net.gungame && !jg)) { if (ggSaved !== null) ggRestore(); return; }   // (the next round is another mode: your own gun comes back)
     const gp = net.ggp || "";
     if (gp !== ggPresetKey) { ggPresetKey = gp; ggPresetMap = ggParsePreset(gp); if (ggOn) applyAttachments(); }   // a new game, a new setup
     const me = localPlayer();
     if (!me) return;
-    const t = me.gg >= ggOrder().length ? "knife" : ggOrder()[me.gg];
+    const t = jg ? "minigun" : me.gg >= ggOrder().length ? "knife" : ggOrder()[me.gg];
     if (ggApplied === t) return;
     ggApplied = t;
     const first = ggSaved === null;
-    if (first) { ggSaved = SETTINGS.loadout; ggOn = true; }
+    if (first) { ggSaved = gunSaved !== null ? gunSaved : SETTINGS.loadout; gunSaved = null; ggOn = true; }
     ggForcing = true;
-    try { if (t === "knife") { switchWeapon("knife"); updateAmmoHud(); } else setLoadout(t); } finally { ggForcing = false; }
+    try { if (t === "knife") { switchWeapon("knife"); updateAmmoHud(); } else setLoadout(t, jg); } finally { ggForcing = false; }
     if (first) { applyAttachments(); renderLoadout(); }   // stock guns, and the loadout buttons lock
   }
   function ggRestore() {
     ggApplied = ""; ggOn = false;
-    if (ggSaved) { const g = ggSaved; ggSaved = null; ggForcing = true; try { setLoadout(g); } finally { ggForcing = false; } }
+    if (ggSaved) {
+      const g = ggSaved; ggSaved = null; ggForcing = true;
+      try { if (gunAllowed(g)) setLoadout(g); else SETTINGS.loadout = g; } finally { ggForcing = false; }   // (a gun the match's limit does not allow: gunRuleSync swaps it and keeps it for later)
+    }
     applyAttachments(); renderLoadout();
   }
 
@@ -12854,7 +12941,7 @@
   // with a tick for whoever is in front
   const kothBarEl = document.getElementById("koth-bar");
   function updateKothBar() {
-    const on = net.active && (net.koth || net.ctf || net.br || (net.teams && !net.gungame && !net.range)) && net.sub === "dm" && net.phase === "play";
+    const on = net.active && (net.koth || net.ctf || net.br || net.jugg || (net.teams && !net.gungame && !net.range)) && net.sub === "dm" && net.phase === "play";
     kothBarEl.hidden = !on;
     if (!on) return;
     if (net.br) {   // battle royale: who is left, and what the zone is doing
@@ -12867,6 +12954,20 @@
       const mid = document.getElementById("kb-mid");
       mid.textContent = outside ? "Outside the zone: get in!" : z.status === "wait" ? "Zone closes in " + Math.ceil(z.in) + " s" : z.status === "shrink" ? "The zone is closing" : "Final circle";
       mid.style.color = outside ? "#ff6a5e" : "#e6e6e6";
+      return;
+    }
+    if (net.jugg) {   // juggernaut: your juggernaut kills against the first to the limit, and who is the juggernaut
+      const me = localPlayer(), jp = net.players.get(net.juggId), need = net.limit > 0 ? net.limit : Math.max(10, me ? me.kills : 0);
+      const fa = kothBarEl.querySelector(".kb-a"), fb = kothBarEl.querySelector(".kb-b"), mk = kothBarEl.querySelector(".kb-mark");
+      let lead = null;
+      for (const q of net.players.values()) if (q !== me && (!lead || q.kills > lead.kills)) lead = q;
+      fa.style.background = "#ffd24a"; fa.style.width = Math.min((me ? me.kills : 0) / need, 1) * 100 + "%"; fb.style.width = "0";
+      mk.style.left = lead ? Math.min(lead.kills / need, 1) * 100 + "%" : "0%"; mk.style.display = lead && lead.kills > 0 ? "block" : "none";
+      document.getElementById("kb-left").textContent = "You " + (me ? me.kills : 0) + (net.limit > 0 ? " / " + need : "");
+      document.getElementById("kb-right").textContent = lead && lead.kills > 0 ? lead.name + " " + lead.kills : "";
+      const mid = document.getElementById("kb-mid");
+      mid.textContent = !jp ? "No juggernaut" : jp.id === net.id ? "You are the juggernaut: score kills" : jp.name + " is the juggernaut: kill it";
+      mid.style.color = jp && jp.id === net.id ? "#ffd24a" : "#e6e6e6";
       return;
     }
     if (net.ctf) {   // capture the flag: the captures, and what the flags are doing
@@ -12945,7 +13046,7 @@
     mpEls.board.hidden = !(results || lbHeld);
     if (mpEls.board.hidden) return;
     if (!net.active) { soloRecords(); return; }   // on your own there is no scoreboard: show your records for this map
-    const dm = net.sub === "dm", koth = dm && net.koth, ggm = dm && net.gungame;
+    const dm = net.sub === "dm", koth = dm && net.koth, ggm = dm && net.gungame, jgm = dm && net.jugg;
     const rows = [...net.players.values()].sort(dm && net.br ? (a, b) => (b.alive ? 1 : 0) - (a.alive ? 1 : 0) || b.kills - a.kills || b.dmg - a.dmg : dm && net.ctf ? (a, b) => b.caps - a.caps || b.kills - a.kills : ggm ? (a, b) => b.gg - a.gg || b.kills - a.kills : koth ? (a, b) => b.hill - a.hill || b.kills - a.kills : dm ? (a, b) => b.kills - a.kills || b.score - a.score : (a, b) => b.score - a.score || b.kills - a.kills);
     let title = modeName();
     if (dm && net.ctf) title += " \u00b7 " + TEAM_NAMES[0] + " " + net.caps[0] + " \u2013 " + net.caps[1] + " " + TEAM_NAMES[1];
@@ -12964,13 +13065,14 @@
       : dm && net.ctf ? [["Caps", (p) => p.caps], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["Dmg", (p) => n(p.dmg)]]
       : ggm ? [["Guns", (p) => Math.min(p.gg, ggOrder().length + 1) + "/" + (ggOrder().length + 1)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["Dmg", (p) => n(p.dmg)]]
       : koth ? [["Hill", (p) => Math.floor(p.hill)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "-")]]
+      : jgm ? [["Points", (p) => p.kills], ["Score", (p) => n(p.score)], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)]]   // (a point for each kill made as the juggernaut)
       : dm ? [["Score", (p) => n(p.score)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["HS", (p) => p.heads], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "-")], ["Streak", (p) => p.bstreak]]
       : [["Score", (p) => n(p.score)], ["Hits", (p) => p.kills]];
     mpEls.boardHead.innerHTML = "<th>#</th><th>Player</th>" + cols.map((c) => "<th>" + c[0] + "</th>").join("");
     mpEls.boardBody.innerHTML = rows.map((p, i) => {
       const hex = "#" + p.color.toString(16).padStart(6, "0");
       return '<tr class="' + (p.id === net.id ? "me" : "") + '"><td>' + (i + 1) + '</td><td><span class="dot" style="background:' + hex + '"></span>' +
-        esc(p.name) + "</td>" + cols.map((c) => "<td>" + c[1](p) + "</td>").join("") + "</tr>";
+        esc(p.name) + (jgm && p.id === net.juggId ? ' <span class="tag">JUGG</span>' : "") + "</td>" + cols.map((c) => "<td>" + c[1](p) + "</td>").join("") + "</tr>";
     }).join("");
     mpEls.boardFoot.textContent = results ? "Next round in " + Math.max(0, Math.ceil(net.resultsLeft)) + "s" : "";
   }
@@ -15026,8 +15128,8 @@
         const me = net.active && net.sub === "dm" && !localDead ? localPlayer() : null;   // health only matters in deathmatch
         hpBarEl.hidden = !me;
         if (me) {
-          hpFillEl.style.width = (me.hp / maxHp() * 100).toFixed(0) + "%";
-          hpFillEl.style.background = me.hp > maxHp() * 0.6 ? "#3ddc84" : me.hp > maxHp() * 0.3 ? "#ffd24a" : "#ff4d4d";
+          hpFillEl.style.width = (me.hp / maxHp(me.id) * 100).toFixed(0) + "%";
+          hpFillEl.style.background = me.hp > maxHp(me.id) * 0.6 ? "#3ddc84" : me.hp > maxHp(me.id) * 0.3 ? "#ffd24a" : "#ff4d4d";
           hpTextEl.textContent = Math.ceil(me.hp);
         }
         speedbarEl.style.background = speed > 18 ? "#5cc8f2" : (speed > 12 ? "#5fd38a" : "#ffd24a");
