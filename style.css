@@ -826,8 +826,11 @@
   #phone-gate .pg-head { font: 700 18px var(--font-display); text-transform: uppercase; letter-spacing: 1px; color: var(--gold); margin: 0 0 4px; }
   #phone-gate .pg-sub { font-size: 14px; color: var(--text-2); margin: 0 0 16px; }
   #phone-gate .btn { font-size: 14px; padding: 9px 16px; }
-  #phone-gate .pg-credit { font: 600 10px var(--font-display); letter-spacing: 3px; color: var(--text-4); margin: 16px 0 0; }
-  #pg-map { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center;
+  /* the credit, as on the menu, at the foot of the screen: a dark pill keeps it readable over any map */
+  #phone-gate .pg-credit { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+    font: 600 11px var(--font-display); letter-spacing: 3px; color: var(--text-2); white-space: nowrap; pointer-events: none; user-select: none;
+    padding: 5px 10px 5px 13px; border-radius: 999px; background: rgba(11,12,15,0.62); }
+  #pg-map { position: absolute; left: 0; right: 0; bottom: max(48px, calc(env(safe-area-inset-bottom) + 42px)); text-align: center;
     font: 700 11px var(--font-display); letter-spacing: 4px; text-transform: uppercase; color: var(--text-2); text-shadow: 0 1px 3px var(--black); }
   #pg-fade { position: absolute; inset: 0; background: var(--black); opacity: 1; transition: opacity 0.9s; }
   #pg-fade.clear { opacity: 0; }
