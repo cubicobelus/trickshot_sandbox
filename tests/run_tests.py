@@ -1842,6 +1842,147 @@ def test_crossbow(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+BOT_BLAST_FIGHT_JS = """async ([gun, dist, secs]) => {
+  const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you');
+  D.net.cd = 0; bot.ai.nadeAt = 1e15;   // (no bot frags: they would count as damage)
+  const boxes = D.wallBoxes;
+  const clear = (ax, ay, az, bx, by, bz) => {   // a straight line against the wall boxes (slab test)
+    for (const b of boxes) {
+      let t0 = 0, t1 = 1, hit = true; const a = [ax, ay, az], d = [bx - ax, by - ay, bz - az], mn = [b.min.x, b.min.y, b.min.z], mx = [b.max.x, b.max.y, b.max.z];
+      for (let i = 0; i < 3; i++) {
+        if (Math.abs(d[i]) < 1e-9) { if (a[i] < mn[i] || a[i] > mx[i]) { hit = false; break; } }
+        else { let u = (mn[i] - a[i]) / d[i], v = (mx[i] - a[i]) / d[i]; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) { hit = false; break; } }
+      }
+      if (hit) return false;
+    }
+    return true;
+  };
+  // a spot in the open: the bot `dist` metres from the target on a clear line, clear air above the line and over the target
+  let placed = null;
+  const half = D.CFG.arenaHalfSize - 4, y = D.FLOOR_Y;
+  for (let k = 0; k < 600 && !placed; k++) {
+    const mx = (Math.random() * 2 - 1) * half, mz = (Math.random() * 2 - 1) * half, ang = Math.random() * 6.283;
+    const bx = mx + Math.cos(ang) * dist, bz = mz + Math.sin(ang) * dist;
+    if (Math.abs(bx) > half || Math.abs(bz) > half) continue;
+    if (!clear(mx, y + 1.6, mz, bx, y + 1.6, bz) || !clear(mx, y + 0.1, mz, bx, y + 0.1, bz) || !clear(mx, y + 6, mz, bx, y + 6, bz) || !clear(mx, y + 9, mz, mx, y + 0.1, mz) || !clear(bx, y + 9, bz, bx, y + 0.1, bz)) continue;
+    placed = [mx, mz, bx, bz];
+  }
+  if (!placed) return { err: 'no spot' };
+  me.x = placed[0]; me.z = placed[1]; me.y = y; D.yawObject.position.set(placed[0], y + 1.7, placed[1]); D.player.feetY = y;
+  bot.x = placed[2]; bot.z = placed[3]; bot.y = y;
+  bot.ai.gun = gun; bot.g = D.WEAPON_ORDER.indexOf(gun); bot.ai.ammo = D.WEAPONS[gun].magSize; bot.ai.reloadT = 0; bot.ai.fireT = 0;
+  me.alive = true; me.hp = 100; bot.hp = 100;
+  let t = 0, hp = 100, shots = 0, last = bot.ai.ammo;
+  const out = { t: null, hp: 100, shots: 0 };
+  for (let i = 0; i < secs * 60; i++) {
+    me.protectUntil = 0; bot.protectUntil = 0; me.alive = true; bot.alive = true; bot.hp = 100;
+    D.yawObject.position.set(placed[0], y + 1.7, placed[1]); me.x = placed[0]; me.z = placed[1]; me.y = y;   // (a standing target)
+    await __step(1, 16.667); t += 1 / 60;
+    if (bot.ai.ammo < last) shots += last - bot.ai.ammo;
+    last = bot.ai.ammo;
+    if (me.hp < 100) { out.t = +t.toFixed(2); out.hp = me.hp; break; }
+  }
+  out.shots = shots;
+  return out;
+}"""
+
+
+def test_bot_explosives(browser, base):
+    """Bots and the launcher and RPG: none with no gun limit; with the Explosives preset only launcher, rpg or knife; a medium bot lands damage with each at 15 and 30 m; it never fires with the target inside its own splash, and a minute of four bots does not blow them up."""
+    server, dbase, tmp = debug_site()
+    try:
+        # the pool: no limit means the old guns only, the Explosives preset means launcher, rpg and knife
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        start_practice(page, mode="dm", bots=3, level="medium")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        r = page.evaluate("""() => {
+          const D = window.__dbg, bots = [...D.net.players.values()].filter((p) => p.bot), none = new Set(), only = new Set();
+          for (let i = 0; i < 60; i++) for (const b of bots) { D.botReset(b, [0, 0]); none.add(D.WEAPON_ORDER[b.g]); }
+          D.net.rules = D.cleanRules({ guns: D.gunMask(['launcher', 'rpg', 'knife']) });
+          for (let i = 0; i < 60; i++) for (const b of bots) { D.botReset(b, [0, 0]); only.add(D.WEAPON_ORDER[b.g]); if (D.WEAPON_ORDER[b.g] !== b.ai.gun) only.add('mismatch'); }
+          D.net.rules = D.cleanRules({ guns: D.gunMask(['rifle', 'launcher', 'knife']) });
+          const mixed = new Set(); for (let i = 0; i < 60; i++) for (const b of bots) { D.botReset(b, [0, 0]); mixed.add(D.WEAPON_ORDER[b.g]); }
+          return { none: [...none], only: [...only].sort(), mixed: [...mixed].sort() };
+        }""")
+        check("with no gun limit bots never hold the launcher or the RPG", len(r["none"]) >= 8 and "launcher" not in r["none"] and "rpg" not in r["none"], str(r["none"]))
+        check("with only the launcher, RPG and knife allowed bots hold the launcher and the RPG (never anything else)", r["only"] == ["launcher", "rpg"], str(r["only"]))
+        check("with a rifle and a launcher allowed bots pick from both", r["mixed"] == ["launcher", "rifle"], str(r["mixed"]))
+        page.close()
+
+        # a medium bot against a standing target in the open, 15 and 30 m away: it must do damage within the time budget
+        # (measured over 5 runs each: a medium bot's first damage came after 0.6 to 4.5 s with the RPG and 0.9 to 3.7 s with the launcher at 15 and 30 m, easy up to 13 s; the budget is 10 s of game time, and a
+        # spot is tried up to three times because a bot may walk into a bad place now and then)
+        BUDGET = 10
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        start_practice(page, mode="dm", bots=1, level="medium")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        for gun in ("rpg", "launcher"):
+            for dist in (15, 30):
+                res = None
+                for attempt in range(3):
+                    res = page.evaluate(BOT_BLAST_FIGHT_JS, [gun, dist, BUDGET])
+                    if res.get("t") is not None:
+                        break
+                check(f"a medium bot's {gun} does damage to a standing target {dist} m away within {BUDGET} s", res.get("t") is not None, f"{res} (attempt {attempt + 1})")
+        selfk = page.evaluate("window.__selfKills || 0")
+        check("and none of those shots caught the bot itself", selfk == 0, str(selfk))
+        # it never fires with the target inside its own splash: pinned 4 m from the target (inside 5.2 + 0.7 m, outside the 2.8 m knife reach)
+        for gun in ("rpg", "launcher"):
+            res = page.evaluate("""async (gun) => {
+              const D = window.__dbg, bot = [...D.net.players.values()].find((p) => p.bot), me = D.net.players.get('you'), y = D.FLOOR_Y;
+              D.net.cd = 0;
+              me.x = 0; me.z = 0; me.y = y; D.yawObject.position.set(0, y + 1.7, 0); D.player.feetY = y;
+              bot.ai.gun = gun; bot.g = D.WEAPON_ORDER.indexOf(gun); bot.ai.ammo = D.WEAPONS[gun].magSize; bot.ai.reloadT = 0; bot.ai.fireT = 0;
+              const spots = [[4, 0], [0, 4], [-4, 0], [0, -4]], out = { used: 0, hurt: 0 };
+              const a0 = bot.ai.ammo;
+              for (let i = 0; i < 240; i++) {
+                const s = spots[Math.floor(i / 60) % 4];
+                me.protectUntil = 0; bot.protectUntil = 0; me.alive = true; bot.alive = true; me.hp = 100; bot.hp = 100; bot.ai.ammo = a0; bot.ai.reloadT = 0;
+                bot.x = s[0]; bot.z = s[1]; bot.y = y; me.x = 0; me.z = 0; me.y = y; D.yawObject.position.set(0, y + 1.7, 0);
+                const before = bot.ai.ammo;
+                await __step(1, 16.667);
+                if (bot.ai.ammo < before) out.used++;
+                if (me.hp < 100 || bot.hp < 100) out.hurt++;
+              }
+              return out;
+            }""", gun)
+            check(f"a bot with the {gun} does not fire at a target 4 m away (inside its own splash)", res["used"] == 0 and res["hurt"] == 0, str(res))
+        check("the bots' blasts run without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+
+        # a minute of the Explosives preset with four bots: they fight, and (almost) never blow themselves up
+        page, errors = open_page(browser, dbase + "/index.html", 800, 450)
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        page.click("#mp-card-practice")
+        page.click('#ps-presets .ps-chip[data-preset="explosives"]')
+        page.evaluate("document.getElementById('ps-rules').open = true")
+        page.select_option("#ps-bots", "4")
+        page.select_option("#ps-level", "medium")
+        page.click("#ps-go")
+        page.click("#mp-play-btn")
+        step(page, 40)
+        page.evaluate("() => { const D = window.__dbg; D.net.cd = 0; window.__selfKills = 0; }")
+        for _ in range(12):
+            step(page, 150)   # (150 frames of 16 ms: 12 of them is 30 s; with the one below, 60 s of game time at a coarse frame)
+        page.evaluate("__step(900, 33)")
+        r = page.evaluate("""() => {
+          const D = window.__dbg, bots = [...D.net.players.values()].filter((p) => p.bot), me = D.net.players.get('you');
+          return { self: window.__selfKills || 0, kills: bots.reduce((a, b) => a + b.kills, 0), dmg: Math.round(bots.reduce((a, b) => a + b.dmg, 0)), guns: bots.map((b) => b.ai.gun),
+                   deaths: bots.reduce((a, b) => a + b.deaths, 0) + me.deaths, phase: D.net.phase };
+        }""")
+        check("in a minute of Explosives bots deal damage to each other and you", r["dmg"] > 0, str(r))
+        check("and they blow themselves up at most once (4 bots, 60 s)", r["self"] <= 1, str(r))
+        check("the Explosives match runs without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def debug_site():
     """A throw-away copy of the game with a window.__dbg hook added just before the last `animate();`, so a test can look at the
     level data from inside. The repo itself is never touched. Returns (server, base, folder); delete the folder when done."""
@@ -1858,6 +1999,10 @@ def debug_site():
             "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
+    i = src.rindex("  animate();\n})();")
+    mark = "    if (self) {   // blown up by your own blast: a death, but nobody scores\n"
+    assert mark in src
+    src = src.replace(mark, mark + "      window.__selfKills = (window.__selfKills || 0) + 1;   // (the debug copy counts these for the bot explosives test)\n", 1)
     i = src.rindex("  animate();\n})();")
     with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write(src[:i] + hook + src[i:])
@@ -2941,8 +3086,8 @@ def test_presets(browser, base):
           const hand = D.vm.current;
           return { seen: [...seen], mixed: [...mixed], hand };
         }""")
-        check("bots take the knife when none of the guns they use is allowed", g["seen"] == ["knife"], str(g["seen"]))
-        check("bots pick from the allowed guns they can use (the rifle, not the launcher)", g["mixed"] == ["rifle"], str(g["mixed"]))
+        check("bots take the launcher and RPG when only those are allowed (and never a gun that is off)", sorted(g["seen"]) == ["launcher", "rpg"], str(g["seen"]))
+        check("bots pick from every allowed gun, the launcher too", sorted(g["mixed"]) == ["launcher", "rifle"], str(g["mixed"]))
         check("with only the knife allowed you hold the knife", g["hand"] == "knife", g["hand"])
         check("the practice match with a gun limit runs without errors", not errors, "; ".join(errors[:2]))
         page.close()
@@ -3021,7 +3166,7 @@ def test_presets(browser, base):
 
 
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
          "map_sanity", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
