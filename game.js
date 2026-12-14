@@ -5396,9 +5396,9 @@
   // ======================================================================
   const blocker = document.getElementById("blocker");
   const startBtn = document.getElementById("start-btn");
-  // phones and tablets can't pointer-lock or use WASD; say so instead of failing silently
-  const TOUCH_ONLY = !matchMedia("(any-pointer: fine)").matches;
-  if (TOUCH_ONLY) document.getElementById("touch-note").hidden = false;
+  // phones and tablets can't pointer-lock or use WASD: they never get the menu, only the phone screen (phoneScreen below).
+  // ?phone in the address shows it on a computer too
+  const TOUCH_ONLY = /[?&]phone(?:[=&]|$)/.test(location.search) || !matchMedia("(any-pointer: fine)").matches;
   const settingsPanel = document.getElementById("settings");
   const hud = document.getElementById("hud");
   const domEl = renderer.domElement;
@@ -15042,9 +15042,63 @@
   const clock = new THREE.Clock();
   let shadowsBaked = false, hudTimer = 0, lastStateText = "";
 
+  // ---------------- the phone screen ----------------
+  // A phone gets a full screen that says the game needs a keyboard and mouse, over a drone flying slow arcs over the
+  // maps in turn (a fade to black between them). Nothing else runs: no menu, no player, no HUD.
+  const DRONE_MAPS = ["arena", "harbour", "rooftops", "canyon", "summit", "greenhouse", "courtyard", "icelake"], DRONE_STAY = 22;   // seconds on each map
+  const drone = { cam: null, t: 0, idx: 0, a0: 0, dir: 1, fadeEl: null, mapEl: null };
+  function phoneScreen() {
+    document.body.classList.add("phone");
+    const gate = document.getElementById("phone-gate");
+    gate.hidden = false;
+    drone.fadeEl = document.getElementById("pg-fade");
+    drone.mapEl = document.getElementById("pg-map");
+    drone.cam = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 500);
+    viewmodelRoot.visible = false;
+    const linkBtn = document.getElementById("pg-link"), url = location.origin + location.pathname;
+    linkBtn.addEventListener("click", () => {
+      if (navigator.share) { navigator.share({ title: "Trickshot Sandbox", url: url }).catch(() => {}); return; }
+      const done = () => { linkBtn.textContent = "Link copied"; };
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, () => { linkBtn.textContent = url; });
+      else linkBtn.textContent = url;
+    });
+    drone.idx = Math.floor(Math.random() * DRONE_MAPS.length);
+    droneMap();
+  }
+  function droneMap() {
+    loadMap(DRONE_MAPS[drone.idx]);
+    drone.t = 0;
+    drone.a0 = Math.random() * Math.PI * 2;
+    drone.dir = Math.random() < 0.5 ? -1 : 1;
+    drone.mapEl.textContent = currentMap.name;
+    shadowsBaked = false;
+  }
+  function droneFrame(dt) {
+    drone.t += dt;
+    if (drone.t >= DRONE_STAY) { drone.idx = (drone.idx + 1) % DRONE_MAPS.length; droneMap(); }
+    const m = currentMap, k = drone.t / DRONE_STAY;
+    drone.fadeEl.classList.toggle("clear", drone.t > 0.15 && drone.t < DRONE_STAY - 1);
+    // a slow arc round the middle, well above the walls, looking across the map a little ahead of the way it flies
+    const R = m.half * 0.7, a = drone.a0 + drone.dir * k * Math.PI * 0.75;
+    const h = Math.max(m.wallH || 10, m.targetMaxY || 8) + 4 + Math.sin(k * Math.PI * 2) * 1.5;
+    const cam = drone.cam;
+    cam.position.set(Math.cos(a) * R, h, Math.sin(a) * R);
+    const la = a + drone.dir * 1.1;
+    cam.lookAt(Math.cos(la) * R * 0.3, h * 0.2, Math.sin(la) * R * 0.3);
+    cam.rotateZ(-drone.dir * 0.05);   // banked a little into the turn
+    const aspect = window.innerWidth / window.innerHeight;
+    if (cam.aspect !== aspect) { cam.aspect = aspect; cam.fov = aspect < 1 ? 80 : 62; cam.updateProjectionMatrix(); }   // a phone held upright: wider, so it isn't all floor
+    updateMovers();
+    updateWater(drone.t);
+    clouds.rotation.y += dt * 0.004;
+    renderer.render(scene, cam);
+    if (!shadowsBaked) { shadowsBaked = true; renderer.shadowMap.needsUpdate = true; }
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const realDt = Math.min(clock.getDelta(), 0.05);
+    if (TOUCH_ONLY) { droneFrame(realDt); return; }
     let dt = realDt;
     if (replay.active) { updateReplay(realDt); return; }
     // the held gun is not shown while you are dead, after a room or practice match ends, or after a Score Attack run ends (every frame, so it cannot stick)
@@ -15171,5 +15225,6 @@
   targetsReady = true;
   syncTargetCounts();
   updateAmmoHud();
+  if (TOUCH_ONLY) phoneScreen();
   animate();
 })();

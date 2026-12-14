@@ -3338,11 +3338,39 @@ def test_juggernaut(browser, base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_phone_screen(browser, base):
+    """A phone (touch, no mouse) gets only the phone screen over the drone flight: no menu, no tutorial, no HUD. ?phone shows it on a computer; a computer without it never sees it."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script(INIT)
+    page.add_init_script("window.__noForceTutorial = false;")   # a first visit, which on a computer would open the tutorial
+    page.goto(base + "/index.html")
+    page.wait_for_timeout(1500)
+    check("a phone gets the phone screen with its link button", page.is_visible("#phone-gate") and page.is_visible("#pg-link") and "mouse" in page.inner_text("#phone-gate").lower())
+    check("and no menu, tutorial or HUD behind it", not page.is_visible("#blocker") and not page.is_visible("#tutorial") and not page.is_visible("#hud") and not page.is_visible("#map-picker"))
+    check("the drone names the map it is flying over", page.inner_text("#pg-map").strip() != "", page.inner_text("#pg-map"))
+    step(page, 30)   # (the test clock only moves when stepped)
+    check("the drone screen fades in", page.evaluate("document.getElementById('pg-fade').classList.contains('clear')"))
+    check("the phone screen runs without errors", not errors, "; ".join(errors[:3]))
+    ctx.close()
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.add_init_script(INIT)
+    page.goto(base + "/index.html?phone")
+    page.wait_for_timeout(1000)
+    check("?phone shows the phone screen on a computer", page.is_visible("#phone-gate") and not page.is_visible("#blocker"))
+    page.goto(base + "/index.html")
+    page.wait_for_timeout(1000)
+    check("a computer never sees it", not page.is_visible("#phone-gate") and page.is_visible("#blocker"))
+    page.close()
+
+
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab, test_juggernaut]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab, test_juggernaut, test_phone_screen]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
-         "map_sanity", "juggernaut", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
+         "map_sanity", "juggernaut", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab", "phone_screen"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
 

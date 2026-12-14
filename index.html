@@ -19,6 +19,24 @@
 </head>
 <body>
 
+<!-- a phone or tablet with no mouse can't play: it gets this screen, over a drone flying round the maps, instead of the menu -->
+<div id="phone-gate" hidden>
+  <div class="pg-box">
+    <h1 class="wordmark"><span>Trickshot</span><small>Sandbox</small></h1>
+    <svg class="pg-icon" viewBox="0 0 120 56" aria-hidden="true">
+      <rect x="2" y="10" width="78" height="40" rx="5"/>
+      <path d="M12 21h6M24 21h6M36 21h6M48 21h6M60 21h6M12 30h6M24 30h6M36 30h6M48 30h6M60 30h6M22 40h38"/>
+      <rect x="94" y="6" width="24" height="44" rx="12"/>
+      <path d="M106 6v14"/>
+    </svg>
+    <p class="pg-head">Keyboard and mouse only</p>
+    <p class="pg-sub">Open it on a computer to play.</p>
+    <button type="button" class="btn" id="pg-link">Send me the link</button>
+  </div>
+  <div id="pg-map"></div>
+  <div id="pg-fade"></div>
+</div>
+
 <div id="blocker">
   <div id="credit">A GAME BY CUBICOBELUS</div>
   <div id="instructions">
@@ -29,8 +47,6 @@
       <button type="button" class="tab active" data-mode="solo">Solo</button>
       <button type="button" class="tab" data-mode="mp">Versus</button>
     </div>
-
-    <p id="touch-note" hidden>This game needs a keyboard and mouse. Open it on a computer to play.</p>
 
     <div id="loadout"><span class="lo-label">Loadout</span></div>
     <button type="button" class="btn small" id="attach-open" title="Add scopes, grips, suppressors and more to your guns: unlock them by landing hits with each gun">Attachments</button>   <!-- gun buttons are built in game.js; shared by singleplayer and multiplayer -->

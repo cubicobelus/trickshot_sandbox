@@ -29,10 +29,6 @@
     background: rgba(20,20,25,0.94); border-radius: 10px; border: 1px solid var(--line-2);
   }
   #instructions h1 { margin: 0 0 8px; font-size: 26px; color: var(--gold); }
-  #instructions #touch-note {
-    color: var(--gold); font-size: 14px; font-weight: bold; margin: 12px 0 4px;
-    padding: 10px; border: 1px solid var(--gold); border-radius: 6px;
-  }
   #instructions p { line-height: 1.6; font-size: 12.5px; color: var(--text-2); margin: 6px 0; }
   #instructions .key { color: var(--gold); font-weight: bold; }
   #instructions .start {
@@ -781,9 +777,9 @@
   .at-skins .sk-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.35); }
 
   /* the display face: the wordmark, headings and the big numbers */
-  #instructions h1.wordmark { font-family: var(--font-display); font-weight: 700; font-size: 34px; line-height: 1; letter-spacing: 1px; margin: 2px 0 10px; color: var(--white); text-transform: uppercase; }
-  #instructions h1.wordmark span { color: var(--gold); font-style: italic; display: inline-block; transform: skewX(-6deg); }
-  #instructions h1.wordmark small { display: block; font-size: 13px; letter-spacing: 9px; color: var(--text-3); margin-top: 5px; padding-left: 9px; }
+  #instructions h1.wordmark, #phone-gate h1.wordmark { font-family: var(--font-display); font-weight: 700; font-size: 34px; line-height: 1; letter-spacing: 1px; margin: 2px 0 10px; color: var(--white); text-transform: uppercase; }
+  #instructions h1.wordmark span, #phone-gate h1.wordmark span { color: var(--gold); font-style: italic; display: inline-block; transform: skewX(-6deg); }
+  #instructions h1.wordmark small, #phone-gate h1.wordmark small { display: block; font-size: 13px; letter-spacing: 9px; color: var(--text-3); margin-top: 5px; padding-left: 9px; }
   .g-head h2, #scoreboard h2, .r-score, .r-title, #score span, #best span, #streak span, #ammo .count, #speed-val, #mp-timer-val, #run-count,
   #kill-banner .kb-top, #dead-screen > div, .tut-title, #feed, .mp-codebar b, #attach-name, .as-tiles b, .r-rank {
     font-family: var(--font-display); font-weight: 700; }
@@ -817,3 +813,26 @@
 
   #tut-start { align-items: flex-end; padding-bottom: 26vh; }   /* below the crosshair, clear of the tutorial card */
   #tut-start div { font-size: 22px; padding: 14px 34px; }
+
+  /* the phone screen: no menu at all, just the name and why, over the drone flight */
+  body.phone #blocker, body.phone #hud, body.phone #credit { display: none !important; }
+  #phone-gate { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(11,12,15,0) 30%, rgba(11,12,15,0.7) 100%); }
+  #phone-gate[hidden] { display: none; }
+  #phone-gate .pg-box { pointer-events: auto; text-align: center; color: var(--white); padding: 26px 28px 22px; margin: 20px; max-width: 320px;
+    background: rgba(11,12,15,0.62); border: 1px solid var(--line-2); border-radius: 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #phone-gate h1.wordmark { font-size: 38px; margin: 0 0 18px; }
+  #phone-gate .pg-icon { width: 96px; height: 45px; fill: none; stroke: var(--gold); stroke-width: 3; stroke-linecap: round; display: block; margin: 0 auto 12px; }
+  #phone-gate .pg-head { font: 700 18px var(--font-display); text-transform: uppercase; letter-spacing: 1px; color: var(--gold); margin: 0 0 4px; }
+  #phone-gate .pg-sub { font-size: 14px; color: var(--text-2); margin: 0 0 16px; }
+  #phone-gate .btn { font-size: 14px; padding: 9px 16px; }
+  #pg-map { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center;
+    font: 700 11px var(--font-display); letter-spacing: 4px; text-transform: uppercase; color: var(--text-2); text-shadow: 0 1px 3px var(--black); }
+  #pg-fade { position: absolute; inset: 0; background: var(--black); opacity: 1; transition: opacity 0.9s; }
+  #pg-fade.clear { opacity: 0; }
+  @media (max-height: 480px) {   /* a phone on its side: a smaller box so more of the flight shows */
+    #phone-gate .pg-box { padding: 14px 22px 14px; }
+    #phone-gate h1.wordmark { font-size: 28px; margin-bottom: 10px; }
+    #phone-gate .pg-icon { width: 72px; height: 34px; margin-bottom: 6px; }
+    #phone-gate .pg-sub { margin-bottom: 10px; }
+  }
