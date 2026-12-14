@@ -10859,6 +10859,7 @@
     net.ctf = net.sub === "dm" && net.pendingCtf && !!currentMap.flags;
     ctfReset();
     net.rules = cleanRules(net.pendingRules);
+    if (net.gungame || net.range) net.rules.guns = 0;   // (gun game has its own pool; the range has no limits)
     applyRulePhysics();
     gunRuleSync(); renderLoadout(); updateAmmoHud();
     net.hs = [0, -1]; net.teamHill = [0, 0];
