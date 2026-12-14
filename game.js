@@ -3287,7 +3287,7 @@
     mesh.visible = false; mesh.frustumCulled = false;
     mesh.castShadow = false;   // shadows are baked; a moving caster would leave a stale one
     scene.add(mesh);
-    magDropPool.push({ mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3(), age: 0, bounces: 0, resting: false, active: false });
+    magDropPool.push({ k: 1, mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3(), age: 0, bounces: 0, resting: false, active: false });
   }
   const _magDropVel = new THREE.Vector3();
   const _magDropQuat = new THREE.Quaternion();
@@ -3307,7 +3307,8 @@
     magMeshNow.getWorldPosition(m.mesh.position);
     magMeshNow.getWorldQuaternion(_magDropQuat);
     m.mesh.quaternion.copy(_magDropQuat);
-    m.mesh.scale.setScalar(1);
+    m.k = w.vmS || 1;   // the dropped mag keeps the size it had in the gun
+    m.mesh.scale.setScalar(m.k);
     m.mesh.visible = true;
     camera.getWorldQuaternion(_magDropQuat);
     _magDropVel.set((0.25 + Math.random() * 0.3) * handSign(), -1.4, 0.2).applyQuaternion(_magDropQuat);
@@ -3321,7 +3322,7 @@
       m.age += dt;
       const o = m.mesh;
       if (m.age > 8 || o.position.y < -60) { m.active = false; o.visible = false; continue; }
-      if (m.age > 7.5) o.scale.setScalar(Math.max((8 - m.age) / 0.5, 0.01));
+      if (m.age > 7.5) o.scale.setScalar(Math.max((8 - m.age) / 0.5, 0.01) * m.k);
       if (m.resting) continue;
       m.vel.y -= CFG.gravity * dt;
       o.position.addScaledVector(m.vel, dt);
@@ -3333,12 +3334,12 @@
         m.vel.y = -m.vel.y * 0.22;
         m.vel.x *= 0.4; m.vel.z *= 0.4;
         m.spin.multiplyScalar(0.3);
-        o.position.y = gy + 0.05;
+        o.position.y = gy + 0.05 * m.k;
         if (m.vel.y < 0.5) {
           // lie flat on its side
           m.resting = true;
           o.rotation.set(Math.PI / 2, o.rotation.y, 0);
-          o.position.y = gy + 0.036;
+          o.position.y = gy + 0.036 * m.k;
         }
       }
     }
@@ -3398,7 +3399,6 @@
     addPart(knifeGroup, new THREE.CylinderGeometry(0.026, 0.026, 0.055, 10), gripMat, 0, -0.004, 0.118, Math.PI / 2, 0, 0);
     addPart(knifeGroup, new THREE.CylinderGeometry(0.026, 0.022, 0.055, 10), gripMat, 0, -0.006, 0.174, Math.PI / 2, 0, 0);
     addPart(knifeGroup, new THREE.CylinderGeometry(0.026, 0.020, 0.028, 10), accentMat, 0, -0.007, 0.212, Math.PI / 2, 0, 0);
-    knifeGroup.scale.setScalar(0.92);
   })();
 
 
@@ -3785,7 +3785,7 @@
 
   // ---- Minigun: six steel barrels on a spindle that turns as it spins up, a lighter motor housing with a red band, an arched carry handle, two handles, and an ammunition box on the left feeding a brass belt through a short chute ----
   const minigunBrass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.8, roughness: 0.35 });
-  const minigunGroup = new THREE.Group(); minigunGroup.scale.setScalar(1.4);   // (held big, a bit larger than the LMG; the muzzle, flash and attachments are children, so they scale with it)
+  const minigunGroup = new THREE.Group();   // (held big, a bit larger than the LMG: see vmScale)
   addPart(minigunGroup, new THREE.CylinderGeometry(0.04, 0.04, 0.17, 16), metalMid, 0, 0, 0, HALF_PI, 0, 0);               // motor housing
   addPart(minigunGroup, new THREE.CylinderGeometry(0.0415, 0.0415, 0.022, 16), accentMat, 0, 0, 0.03, HALF_PI, 0, 0);      // its red band
   addPart(minigunGroup, new THREE.CylinderGeometry(0.033, 0.033, 0.03, 16), metalDark, 0, 0, 0.1, HALF_PI, 0, 0);         // rear cap
@@ -4081,10 +4081,20 @@
   //   recoilKick: aim climb per shot in radians (up), extra per shot of a burst (grow), random
   //     sideways drift (side, widening through a burst), the most it can climb (max), and how
   //     fast it settles back (recover, per second) once you've stopped firing for `hold` s
+  //   vmScale: how big the held gun is (1 = as built). The AR is the yardstick: every gun's overall length is its real length
+  //     times the AR's (the build is about 1.25 x real), so to resize a gun change its vmScale, or VM_SCALE for all of them.
+  //     The group scales, so the muzzle, flash, shell port, magazine and attachments follow; the hands are counter-scaled and
+  //     stay hand-sized. Aiming scales the sight height too, so the sights stay centred.
+  //   hold: where the gun sits at the hip. `pin` is a point on the gun (gun space) and `at` where that point goes (camera
+  //     space), so restPos = at - pin x scale and a resize keeps the grip and the butt where they were. Long guns pin the butt
+  //     to SHOULDER_Z (the AR's butt), so longer guns reach further forward instead of moving away.
+  const VM_SCALE = 1;       // multiplies every gun's vmScale
+  const SHOULDER_Z = -0.12; // where the butt of a stocked gun sits, in front of the camera
   const WEAPONS = {
     rifle: {
       name: "SNIPER", group: rifleGroup,
-      restPos: new THREE.Vector3(0.30, -0.30, -0.62), restRot: new THREE.Euler(0.03, -0.09, 0.01),
+      restPos: new THREE.Vector3(0.3, -0.316, -0.597), restRot: new THREE.Euler(0.03, -0.09, 0.01),
+      vmScale: 0.86, hold: { pin: [0, -0.115, 0.555], at: [0.3, -0.415, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.108, -0.24), adsRot: new THREE.Euler(0, 0, 0),   // iron sights; a fitted scope lifts this to its own axis
       canADS: true, scope: false, adsZoom: 0.62, sniper: true, scopeAdsY: -0.12, fireRate: 1.1, auto: false, isMelee: false, usesAmmo: true,
       magSize: CFG.magSize, ammoLabel: "ROUNDS", pellets: 1, spread: 0, spreadAds: 0, bloom: 0, bloomMax: 0, bloomRecover: 0,
@@ -4110,7 +4120,8 @@
     },
     ar: {
       name: "RIFLE", group: arGroup,
-      restPos: new THREE.Vector3(0.22, -0.24, -0.50), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.22, -0.24, -0.5), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 1, hold: { pin: [0, -0.09, 0.38], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.077, -0.30), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.72, fireRate: 0.1, auto: true, isMelee: false, usesAmmo: true,
       magSize: 30, ammoLabel: "ROUNDS", pellets: 1, spread: 0.007, spreadAds: 0.0025, bloom: 0.0035, bloomMax: 0.03, bloomRecover: 0.09,
@@ -4136,7 +4147,8 @@
     },
     ak: {
       name: "AK", group: akGroup,
-      restPos: new THREE.Vector3(0.22, -0.25, -0.52), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.22, -0.244, -0.583), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 1.08, hold: { pin: [0, -0.075, 0.429], at: [0.22, -0.325, SHOULDER_Z] },
       // close in, like a cheek on the stock: the stock sits behind the camera, out of view
       adsPos: new THREE.Vector3(0.0, -0.06, -0.2), adsRot: new THREE.Euler(0, 0, 0),   // post tip level with the notch
       canADS: true, scope: false, adsZoom: 0.74, fireRate: 0.1, auto: true, isMelee: false, usesAmmo: true,
@@ -4164,7 +4176,8 @@
     },
     shotgun: {
       name: "SHOTGUN", group: shotgunGroup,
-      restPos: new THREE.Vector3(0.26, -0.27, -0.55), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      restPos: new THREE.Vector3(0.26, -0.27, -0.625), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      vmScale: 1, hold: { pin: [0, -0.075, 0.505], at: [0.26, -0.345, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.049, -0.34), adsRot: new THREE.Euler(0, 0, 0),   // the stock drops away below the view (pushed out so the receiver does not fill the screen)
       canADS: true, scope: false, adsZoom: 0.85, fireRate: 0.85, auto: false, isMelee: false, usesAmmo: true,
       magSize: 6, ammoLabel: "SHELLS", pellets: 9, spread: 0.065, spreadAds: 0.05, bloom: 0, bloomMax: 0, bloomRecover: 0,
@@ -4178,7 +4191,8 @@
     },
     pistol: {
       name: "DEAGLE", group: pistolGroup,
-      restPos: new THREE.Vector3(0.18, -0.19, -0.38), restRot: new THREE.Euler(0.02, -0.06, 0),
+      restPos: new THREE.Vector3(0.17, -0.203, -0.548), restRot: new THREE.Euler(0.02, -0.06, 0),
+      vmScale: 1.14, hold: { pin: [0, -0.085, 0.06], at: [0.17, -0.3, -0.48] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.32), adsRot: new THREE.Euler(0, 0, 0),   // front blade between the rear ears
       canADS: true, scope: false, adsZoom: 0.82, fireRate: 0.26, auto: false, isMelee: false, usesAmmo: true,
       magSize: 7, ammoLabel: "ROUNDS", pellets: 1, spread: 0.0035, spreadAds: 0.001, bloom: 0.004, bloomMax: 0.012, bloomRecover: 0.05,
@@ -4203,7 +4217,8 @@
     },
     knife: {
       name: "KNIFE", group: knifeGroup,
-      restPos: new THREE.Vector3(0.24, -0.24, -0.42), restRot: new THREE.Euler(0.06, -0.26, 0.10),
+      restPos: new THREE.Vector3(0.24, -0.241, -0.384), restRot: new THREE.Euler(0.06, -0.26, 0.10),
+      vmScale: 0.62, hold: { pin: [0, -0.003, 0.12], at: [0.24, -0.243, -0.31] },
       adsPos: new THREE.Vector3(0.24, -0.24, -0.42), adsRot: new THREE.Euler(0.06, -0.26, 0.10),
       canADS: false, fireRate: 0.38, auto: true, isMelee: true, throwGap: 350,   // ms: the host drops thrown knives that come faster
       usesAmmo: false, range: 3.0, inspectDuration: 1.9, inspects: KNIFE_INSPECTS,
@@ -4211,7 +4226,8 @@
     },
     smg: {
       name: "SMG", group: smgGroup,
-      restPos: new THREE.Vector3(0.22, -0.24, -0.48), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.22, -0.25, -0.438), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 0.88, hold: { pin: [0, -0.08, 0.361], at: [0.22, -0.32, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.074, -0.26), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.8, fireRate: 0.065, auto: true, isMelee: false, usesAmmo: true,
       magSize: 32, ammoLabel: "ROUNDS", pellets: 1, spread: 0.011, spreadAds: 0.005, bloom: 0.004, bloomMax: 0.035, bloomRecover: 0.1,
@@ -4237,7 +4253,8 @@
     },
     dmr: {
       name: "DMR", group: dmrGroup,
-      restPos: new THREE.Vector3(0.23, -0.26, -0.55), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.23, -0.262, -0.595), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 0.98, hold: { pin: [0, -0.08, 0.485], at: [0.23, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.077, -0.32), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.55, fireRate: 0.32, auto: false, isMelee: false, usesAmmo: true,
       magSize: 10, ammoLabel: "ROUNDS", pellets: 1, spread: 0.0025, spreadAds: 0.0004, bloom: 0.004, bloomMax: 0.02, bloomRecover: 0.1,
@@ -4263,7 +4280,8 @@
     },
     burst: {
       name: "BURST", group: burstGroup,
-      restPos: new THREE.Vector3(0.22, -0.25, -0.52), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.22, -0.261, -0.498), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 0.86, hold: { pin: [0, -0.08, 0.44], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.078, -0.30), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.68, fireRate: 0.42, burst: 3, burstGap: 0.055, auto: false, isMelee: false, usesAmmo: true,
       magSize: 30, ammoLabel: "ROUNDS", pellets: 1, spread: 0.005, spreadAds: 0.0012, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4289,7 +4307,8 @@
     },
     lmg: {
       name: "LMG", group: lmgGroup,
-      restPos: new THREE.Vector3(0.24, -0.27, -0.55), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.24, -0.272, -0.581), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 0.98, hold: { pin: [0, -0.085, 0.47], at: [0.24, -0.355, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.088, -0.32), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.75, adsBase: 1.6, fireRate: 0.085, auto: true, isMelee: false, usesAmmo: true,   // slow to aim: adsBase stretches the aim-in time
       magSize: 100, ammoLabel: "ROUNDS", pellets: 1, spread: 0.016, spreadAds: 0.007, bloom: 0.0025, bloomMax: 0.04, bloomRecover: 0.08,
@@ -4315,7 +4334,8 @@
     },
     crossbow: {
       name: "CROSSBOW", group: crossbowGroup, projectile: true,   // projectile: it fires a bolt that flies (speed and drop: BOLT_SPEED, BOLT_GRAVITY) instead of a hit-scan
-      restPos: new THREE.Vector3(0.22, -0.25, -0.52), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.22, -0.237, -0.758), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 1.16, hold: { pin: [0, -0.08, 0.55], at: [0.22, -0.33, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.07, -0.30), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.62, fireRate: 0.5, auto: false, isMelee: false, usesAmmo: true,
       drawNow: 1, magSize: 1, ammoLabel: "BOLTS", pellets: 1, spread: 0.006, spreadAds: 0.0005, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4341,7 +4361,8 @@
     },
     launcher: {
       name: "LAUNCHER", group: launcherGroup, projectile: "grenade",   // projectile "grenade": it lobs a grenade that bounces and blows up (GREN_*), splash damage in a ball
-      restPos: new THREE.Vector3(0.24, -0.26, -0.5), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      restPos: new THREE.Vector3(0.34, -0.212, -0.625), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      vmScale: 1.03, hold: { pin: [0, -0.085, 0.49], at: [0.34, -0.3, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.075, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.8, fireRate: 0.9, auto: false, isMelee: false, usesAmmo: true,
       magSize: 4, ammoLabel: "GRENADES", pellets: 1, spread: 0.012, spreadAds: 0.004, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4367,7 +4388,8 @@
     },
     rpg: {
       name: "RPG", group: rpgGroup, projectile: "rocket",   // projectile "rocket": a fast rocket that goes off on whatever it touches (BLAST.rpg)
-      restPos: new THREE.Vector3(0.2, -0.2, -0.4), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      restPos: new THREE.Vector3(0.36, -0.164, -0.615), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      vmScale: 1.01, hold: { pin: [0, -0.105, 0.49], at: [0.36, -0.27, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.105, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.78, fireRate: 1.2, auto: false, isMelee: false, usesAmmo: true,
       magSize: 1, ammoLabel: "ROCKETS", pellets: 1, spread: 0.01, spreadAds: 0.002, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4393,7 +4415,8 @@
     },
     revolver: {
       name: "REVOLVER", group: revolverGroup,
-      restPos: new THREE.Vector3(0.18, -0.19, -0.4), restRot: new THREE.Euler(0.02, -0.06, 0),
+      restPos: new THREE.Vector3(0.17, -0.238, -0.569), restRot: new THREE.Euler(0.02, -0.06, 0),
+      vmScale: 0.89, hold: { pin: [0, -0.07, 0.1], at: [0.17, -0.3, -0.48] },
       adsPos: new THREE.Vector3(0.0, -0.06, -0.33), adsRot: new THREE.Euler(0, 0, 0),   // the front blade between the rear posts
       canADS: true, scope: false, adsZoom: 0.8, fireRate: 0.5, auto: false, isMelee: false, usesAmmo: true,
       fan: { after: 0.35, rate: 0.16, spread: 6 },   // hold the trigger past 0.35 s and the hammer is fanned: a shot every 0.16 s, six times as wide, and worth half
@@ -4408,7 +4431,8 @@
     },
     dual: {
       name: "DUAL SMG", group: dualGroup, dual: true,   // two guns, firing in turn (the muzzle flash and the case move to the side that fired)
-      restPos: new THREE.Vector3(0.0, -0.2, -0.45), restRot: new THREE.Euler(0.03, 0, 0),
+      restPos: new THREE.Vector3(0, -0.193, -0.457), restRot: new THREE.Euler(0.03, 0, 0),
+      vmScale: 1.1, hold: { pin: [0, -0.075, 0.065], at: [0, -0.275, -0.385] },
       adsPos: new THREE.Vector3(0.0, -0.2, -0.45), adsRot: new THREE.Euler(0.03, 0, 0),   // (no aiming: a hip gun)
       canADS: false, scope: false, adsZoom: 1, fireRate: 0.055, auto: true, isMelee: false, usesAmmo: true,
       magSize: 40, ammoLabel: "ROUNDS", pellets: 1, spread: 0.02, spreadAds: 0.02, bloom: 0.003, bloomMax: 0.03, bloomRecover: 0.1,
@@ -4433,7 +4457,8 @@
     },
     railgun: {
       name: "RAILGUN", group: railgunGroup, charge: 0.6, pierce: 3,   // hold fire to charge for 0.6 s: it fires by itself when full (a click is enough: it charges and fires even if you let go), through up to 3 targets or players in a line
-      restPos: new THREE.Vector3(0.24, -0.25, -0.5), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      restPos: new THREE.Vector3(0.24, -0.237, -0.591), restRot: new THREE.Euler(0.03, -0.08, 0.01),
+      vmScale: 1.15, hold: { pin: [0, -0.085, 0.41], at: [0.24, -0.335, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.052, -0.32), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.7, fireRate: 1.0, auto: false, isMelee: false, usesAmmo: true,
       magSize: 3, ammoLabel: "CELLS", pellets: 1, spread: 0.0015, spreadAds: 0.0002, bloom: 0, bloomMax: 0, bloomRecover: 0.1,
@@ -4458,7 +4483,8 @@
     },
     minigun: {
       name: "MINIGUN", group: minigunGroup, heavy: true, spinUp: 0.8, spinFireRate: 0.14,   // it has to spin up before it fires (the gap between shots falls from 0.14 s to fireRate as it does), and you move at 60% while it spins
-      restPos: new THREE.Vector3(0.3, -0.27, -0.6), restRot: new THREE.Euler(0.03, -0.06, 0.01),
+      restPos: new THREE.Vector3(0.34, -0.288, -0.611), restRot: new THREE.Euler(0.03, -0.06, 0.01),
+      vmScale: 1.4, hold: { pin: [0, -0.08, 0.065], at: [0.34, -0.4, -0.52] },
       adsPos: new THREE.Vector3(0.3, -0.27, -0.6), adsRot: new THREE.Euler(0.03, -0.06, 0.01),   // (no aiming: a hip gun)
       canADS: false, scope: false, adsZoom: 1, fireRate: 0.06, auto: true, isMelee: false, usesAmmo: true,
       magSize: 150, ammoLabel: "ROUNDS", pellets: 1, spread: 0.014, spreadAds: 0.014, bloom: 0.0015, bloomMax: 0.05, bloomRecover: 0.07,
@@ -4486,7 +4512,8 @@
   Object.assign(WEAPONS, {
     sawed: {
       name: "DOUBLE BARREL SHOTGUN", group: sawedGroup,
-      restPos: new THREE.Vector3(0.2, -0.22, -0.42), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      restPos: new THREE.Vector3(0.27, -0.212, -0.332), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      vmScale: 1.71, hold: { pin: [0, -0.075, 0.124], at: [0.27, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),   // the bead over the rib
       canADS: true, scope: false, adsZoom: 0.88, fireRate: 0.22, auto: false, isMelee: false, usesAmmo: true,   // both barrels can go one after the other
       magSize: 2, ammoLabel: "SHELLS", pellets: 12, spread: 0.13, spreadAds: 0.11, bloom: 0, bloomMax: 0, bloomRecover: 0,
@@ -4500,7 +4527,8 @@
     },
     combat: {
       name: "COMBAT SHOTGUN", group: combatGroup,
-      restPos: new THREE.Vector3(0.26, -0.27, -0.55), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      restPos: new THREE.Vector3(0.26, -0.256, -0.623), restRot: new THREE.Euler(0.03, -0.07, 0.01),
+      vmScale: 1.17, hold: { pin: [0, -0.085, 0.43], at: [0.26, -0.355, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.057, -0.34), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.85, fireRate: 0.32, auto: false, isMelee: false, usesAmmo: true,
       magSize: 8, ammoLabel: "SHELLS", pellets: 8, spread: 0.045, spreadAds: 0.035, bloom: 0, bloomMax: 0, bloomRecover: 0,
@@ -4514,7 +4542,8 @@
     },
     mpistol: {
       name: "MACHINE PISTOL", group: mpistolGroup,
-      restPos: new THREE.Vector3(0.18, -0.19, -0.38), restRot: new THREE.Euler(0.02, -0.06, 0),
+      restPos: new THREE.Vector3(0.17, -0.18, -0.54), restRot: new THREE.Euler(0.02, -0.06, 0),
+      vmScale: 1.5, hold: { pin: [0, -0.08, 0.04], at: [0.17, -0.3, -0.48] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),
       canADS: true, scope: false, adsZoom: 0.85, fireRate: 0.075, auto: true, isMelee: false, usesAmmo: true,
       magSize: 20, ammoLabel: "ROUNDS", pellets: 1, spread: 0.018, spreadAds: 0.012, bloom: 0.004, bloomMax: 0.035, bloomRecover: 0.1,
@@ -4559,6 +4588,11 @@
     const w = WEAPONS[id];
     w.id = id;
     if (w.usesAmmo) { w.ammo = w.magSize; w.bloomNow = 0; }
+    // held size: scale the gun (hands stay hand-sized), then place it from its hold point
+    const S = w.vmS = (w.vmScale || 1) * VM_SCALE;
+    w.group.scale.setScalar(S);
+    for (const h of HANDS.get(w.group) || []) h.scale.setScalar(1 / S);
+    if (w.hold) w.restPos.set(w.hold.at[0] - w.hold.pin[0] * S, w.hold.at[1] - w.hold.pin[1] * S, w.hold.at[2] - w.hold.pin[2] * S);
   }
   function refillAmmo() { for (const id of WEAPON_ORDER) if (WEAPONS[id].usesAmmo) WEAPONS[id].ammo = WEAPONS[id].magSize; }
 
@@ -4811,7 +4845,7 @@
     const adsEased = easeInOut(vm.adsProgress);
 
     const px = w.restPos.x + (w.adsPos.x - w.restPos.x) * adsEased;
-    const py = w.restPos.y + (w.adsPos.y - w.restPos.y) * adsEased;
+    const py = w.restPos.y + (w.adsPos.y * w.vmS - w.restPos.y) * adsEased;   // (adsPos.y is the sight height in gun space: it scales with the gun, so the sights stay centred)
     const pz = w.restPos.z + (w.adsPos.z - w.restPos.z) * adsEased;
     const rx = w.restRot.x + (w.adsRot.x - w.restRot.x) * adsEased;
     const ry = w.restRot.y + (w.adsRot.y - w.restRot.y) * adsEased;
