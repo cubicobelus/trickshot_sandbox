@@ -473,6 +473,7 @@
   #loadout button:hover, .lo-gun:hover { border-color: var(--text-3); color: var(--white); }
   #loadout button.active, .lo-gun.active { border-color: var(--sel-bg); color: var(--sel-ink); background: var(--sel-bg); }
   #loadout .lo-more { align-self: stretch; }
+  .lo-gun:disabled, .lo-gun.off { opacity: 0.3; cursor: not-allowed; border-color: var(--line-1); color: var(--text-4); }   /* a gun this match does not allow */
 
   /* ---------------- free play / score attack ---------------- */
   #map-picker { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; flex-wrap: wrap; justify-content: center; }
@@ -799,6 +800,18 @@
   .ps-nade svg { width: 16px; height: 16px; }
   .ps-nade.active { border-color: var(--sel-bg); background: var(--sel-bg); color: var(--sel-ink); text-decoration: none; }
   .lo-nade svg { width: 22px !important; height: 22px; }
+  #ps-presets-row, #ps-guns-row { width: 100%; }
+  #ps-presets-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #ps-presets-row[hidden], #ps-guns-row[hidden], #ps-hp-row[hidden] { display: none; }
+  #ps-hp-row { display: inline-flex; align-items: center; gap: 6px; }
+  .ps-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .ps-chip { padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .ps-chip:hover { border-color: var(--text-3); color: var(--white); }
+  .ps-chip.active { border-color: var(--sel-bg); background: var(--sel-bg); color: var(--sel-ink); }
+  #ps-guns-row { display: flex; align-items: flex-start; gap: 8px; }
+  #ps-guns-grid { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+  #ps-guns-grid .lo-gun { width: 62px; padding: 3px 2px 2px; font-size: 10px; }
+  #ps-guns-grid .lo-gun:not(.active) { opacity: 0.4; }
   #flash-white { position: fixed; inset: 0; background: var(--white); opacity: 0; pointer-events: none; z-index: 20; }
   #smoke-veil { position: fixed; inset: 0; background: radial-gradient(ellipse at center, var(--smoke-1) 30%, var(--smoke-2) 100%); opacity: 0; pointer-events: none; z-index: 3; }
 

@@ -4621,6 +4621,7 @@
   function currentWeapon() { return WEAPONS[vm.current]; }
 
   function switchWeapon(name) {
+    if (!gunAllowed(name)) return;   // (a match can limit the guns)
     if (name === vm.current || vm.switchTimer > 0 || !WEAPONS[name]) return;
     vm.last = vm.current;
     vm.pending = name;
@@ -4916,7 +4917,7 @@
       slideBack = t >= SLIDE_BACK;
       if (t >= SLIDE_HOLD + SLIDE_RETURN) vm.slideTime = -1;
     }
-    const lockedOpen = WEAPONS.pistol.ammo <= 0 && !SETTINGS.unlimitedAmmo && !reload.active;
+    const lockedOpen = WEAPONS.pistol.ammo <= 0 && !unlAmmo() && !reload.active;
     if (lockedOpen && slideBack) slide = 1;
     pistolSlide.position.z = SLIDE_TRAVEL * slide;
 
@@ -5982,6 +5983,13 @@
     }
     updateAmmoHud();
   }
+  let gunSaved = null;   // your own gun while a match's gun limit has swapped it
+  let netRef = null;   // the room state (set once it exists: the loadout code below runs before it)
+  // the room's gun and ammo rules (a bitmask of WEAPON_ORDER indices; 0 is no limit; the knife is always allowed). Not in gun game or the range.
+  const gunLimited = () => netRef && netRef.active && !netRef.gungame && !netRef.range && !!netRef.rules && netRef.rules.guns > 0;
+  const gunAllowed = (id) => !gunLimited() || id === "knife" || ((netRef.rules.guns >> WEAPON_ORDER.indexOf(id)) & 1) === 1;
+  const unlAmmo = () => SETTINGS.unlimitedAmmo || (netRef && netRef.active && !!netRef.rules && netRef.rules.ammo === true);   // (your own setting, or the room gives everyone unlimited ammo)
+  const maxHp = () => (netRef && netRef.active && netRef.rules && netRef.rules.hp) || 100;   // full health in this match: 50, 100 or 200
   const loadoutWeapons = () => [SETTINGS.loadout, "knife"];
   let hotbarSlots = {};
   const hotbarKey = (action) => (BINDS[action].find(Boolean) ? inputLabel(BINDS[action].find(Boolean), true) : "");
@@ -5999,34 +6007,51 @@
     });
   }
   // swap the gun slot, instantly (this happens from the menu)
-  function setLoadout(id) {
+  function holdNow(id) {   // put a weapon in your hand at once, no swap animation
+    cancelReload(); cancelBoltCycle(); cancelPump();
+    vm.switchTimer = 0; vm.pending = null; vm.swapped = true; vm.throwTimer = 0; vm.slashTimer = 0;
+    vm.inspectTimer = 0; vm.wantADS = false; vm.adsProgress = 0;
+    vm.recoilPitch = vm.recoilYaw = vm.viewRecoilPitch = vm.viewRecoilYaw = 0; vm.burstShots = 0; vm.burstQueue = 0; vm.charge = 0; vm.draw = 0;
+    currentWeapon().group.visible = false;
+    vm.current = id;
+    currentWeapon().group.visible = true;
+    fitMuzzleFlash(currentWeapon());
+  }
+  function setLoadout(id, byRule) {
     if (!GUNS.includes(id)) return;
     if (ggOn && !ggForcing) return;   // in a gun game the ladder picks your gun
+    if (!gunAllowed(id)) return;   // a match limits the guns
+    if (!byRule) gunSaved = null;   // (your own pick now: nothing to give back later)
     const prev = SETTINGS.loadout;
     SETTINGS.loadout = id;
-    if (vm.current !== id) {   // even from the knife: picking a gun puts it in your hand
-      cancelReload(); cancelBoltCycle(); cancelPump();
-      vm.switchTimer = 0; vm.pending = null; vm.swapped = true; vm.throwTimer = 0; vm.slashTimer = 0;
-      vm.inspectTimer = 0; vm.wantADS = false; vm.adsProgress = 0;
-      vm.recoilPitch = vm.recoilYaw = vm.viewRecoilPitch = vm.viewRecoilYaw = 0; vm.burstShots = 0; vm.burstQueue = 0; vm.charge = 0; vm.draw = 0;
-      currentWeapon().group.visible = false;
-      vm.current = id;
-      currentWeapon().group.visible = true;
-      fitMuzzleFlash(currentWeapon());
-    }
+    if (vm.current !== id) holdNow(id);   // even from the knife: picking a gun puts it in your hand
     if (vm.last !== "knife") vm.last = id;
     buildHotbar();
     updateHotbar();
     updateAmmoHud();
     renderLoadout();
-    if (prev !== id) saveSettings();
+    if (prev !== id && !byRule) saveSettings();
   }
   // the Random loadout: each spawn rolls a gun (not the launcher or RPG, and not the one you just had), with your own attachments for it.
   // Only ever a real gun ends up in SETTINGS.loadout, so the network and the bots never see "random".
   function rollRandomGun() {
     if (!SETTINGS.randomGun || ggOn || tut.active) return;
-    const pool = GUNS.filter((id) => id !== "launcher" && id !== "rpg" && id !== SETTINGS.loadout);
-    setLoadout(pool[Math.floor(Math.random() * pool.length)]);
+    const pool = GUNS.filter((id) => id !== "launcher" && id !== "rpg" && id !== SETTINGS.loadout && gunAllowed(id));
+    if (pool.length) setLoadout(pool[Math.floor(Math.random() * pool.length)], gunLimited());
+  }
+  // a match that limits the guns: a gun you cannot use is swapped for the first allowed one (your own gun first, then the usual gun order, then the knife);
+  // your own pick comes back when the limit ends. Called at every spawn and every board update.
+  function gunRuleSync() {
+    if (gunAllowed(SETTINGS.loadout)) {
+      if (gunSaved !== null && gunAllowed(gunSaved)) { const g = gunSaved; gunSaved = null; setLoadout(g, true); }
+      else if (vm.current !== "knife" && !gunAllowed(vm.current)) holdNow(SETTINGS.loadout);
+      return;
+    }
+    if (gunSaved === null) gunSaved = SETTINGS.loadout;
+    const pick = WEAPON_ORDER.find((id) => GUNS.includes(id) && gunAllowed(id));
+    if (pick) setLoadout(pick, true);
+    else { if (vm.current !== "knife") holdNow("knife"); }   // (no gun allowed: the knife; the gun slot is never drawn)
+    renderLoadout();
   }
   // the menu shows a few favourites, plus your gun if it is not one of them, and a More button for the rest
   const QUICK_GUNS = ["rifle", "ar", "shotgun"];
@@ -6042,6 +6067,7 @@
     const b = document.createElement("button");
     b.type = "button"; b.dataset.gun = id; b.className = "lo-gun" + (id === SETTINGS.loadout && !SETTINGS.randomGun ? " active" : "");
     b.innerHTML = iconSVG(id) + WEAPONS[id].name;
+    if (!gunAllowed(id)) { b.disabled = true; b.classList.add("off"); b.title = "Not allowed in this match"; }
     b.addEventListener("click", () => {
       const again = id === SETTINGS.loadout && !SETTINGS.randomGun;   // a second click on your gun opens its attachments
       SETTINGS.randomGun = false;
@@ -6216,7 +6242,7 @@
   const SETTINGS_KEY = SAVE.settings;
   function saveSettings() {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign({ linkY: sensLink.checked, binds: BINDS }, SETTINGS)));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign({ linkY: sensLink.checked, binds: BINDS }, SETTINGS, gunSaved !== null ? { loadout: gunSaved } : {})));
     } catch (e) { /* ignore */ }
   }
   (function loadSettings() {
@@ -6769,7 +6795,7 @@
       ammoCountEl.classList.remove("low");
       return;
     }
-    if (SETTINGS.unlimitedAmmo) {
+    if (unlAmmo()) {
       ammoCountEl.innerHTML = "\u221E";
       ammoLabelEl.textContent = "UNLIMITED";
       ammoLabelEl.classList.remove("reloading");
@@ -6843,7 +6869,7 @@
 
   function startReload() {
     const w = currentWeapon();
-    if (!w.usesAmmo || SETTINGS.unlimitedAmmo) return;
+    if (!w.usesAmmo || unlAmmo()) return;
     if (reload.active || w.ammo >= w.magSize || vm.switchTimer > 0 || vm.grappleOut > 0.25) return;
     reload.active = true;
     tutEvent("reload");
@@ -7876,7 +7902,7 @@
         add("QUICKSCOPE", CFG.quickscopeMult);   // scoped in and fired almost immediately
       }
       // the last round of a full magazine, once (a shotgun firing its one reloaded shell doesn't count)
-      if (ammoBefore === 1 && weapon && weapon.lastRoundReady && !SETTINGS.unlimitedAmmo) add("LAST ROUND", CFG.lastRoundMult);
+      if (ammoBefore === 1 && weapon && weapon.lastRoundReady && !unlAmmo()) add("LAST ROUND", CFG.lastRoundMult);
       // any other gun that can aim, from the hip at range (guns that only fire from the hip don't count)
       if (!thrown && weapon && !weapon.sniper && weapon.canADS && (st.hip === undefined ? vm.adsProgress < 0.35 : st.hip) && dist >= CFG.hipShotMinDist) add("HIP SHOT", CFG.hipShotMult);
     }
@@ -8272,7 +8298,7 @@
     if (fireCooldown > 0 || vm.switchTimer > 0 || vm.grappleOut > 0.25) return;
     if (net.active && (localDead || net.phase !== "play" || countingDown())) return;
 
-    if (w.usesAmmo && !SETTINGS.unlimitedAmmo) {
+    if (w.usesAmmo && !unlAmmo()) {
       if (reload.active) {
         if (reload.shells && w.ammo > 0) cancelReload();   // shotgun: fire to stop loading
         else return;
@@ -8319,7 +8345,7 @@
   // is the trigger really pulling: held, in game, no reload or swap in the way, and something to fire
   function triggerLive(w) { return mouseHeld && gunLive(w); }
   function gunLive(w) {   // the same without the button: the railgun keeps charging after a click is let go
-    return pointerLocked && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !(reload.active && !reload.shells) && (w.ammo > 0 || SETTINGS.unlimitedAmmo)
+    return pointerLocked && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !(reload.active && !reload.shells) && (w.ammo > 0 || unlAmmo())
       && run.state !== "countdown" && run.state !== "done" && !(net.active && (localDead || net.phase !== "play" || countingDown()));
   }
   // the guns that build up before they fire: the minigun spins up while the trigger is held; the railgun charges and fires itself when full
@@ -8337,7 +8363,7 @@
       if (!mouseHeld) {   // let go: the arrow flies if the string was drawn all the way, else nothing
         const full = vm.draw >= w.draw;
         vm.draw = 0;
-        if (full && fireCooldown <= 0 && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !reload.active && pointerLocked && (w.ammo > 0 || SETTINGS.unlimitedAmmo)
+        if (full && fireCooldown <= 0 && vm.switchTimer <= 0 && vm.grappleOut <= 0.25 && !reload.active && pointerLocked && (w.ammo > 0 || unlAmmo())
           && run.state !== "countdown" && run.state !== "done" && !(net.active && (localDead || net.phase !== "play" || countingDown()))) releaseBow(w);
       } else if (triggerLive(w)) vm.draw = Math.min(w.draw, vm.draw + dt);
       else vm.draw = 0;
@@ -8395,7 +8421,7 @@
   const _railOrigin = new THREE.Vector3(), _railEnd = new THREE.Vector3(), _railDir = new THREE.Vector3();
   function fireRail(w) {
     const ammoBefore = w.ammo;
-    if (!SETTINGS.unlimitedAmmo) { w.ammo--; updateAmmoHud(); }
+    if (!unlAmmo()) { w.ammo--; updateAmmoHud(); }
     playRailShot(1);
     vm.recoil = w.recoil; vm.camKick = w.kick; vm.camKickYaw = Math.random() * 2 - 1; vm.railFlash = 1;
     fireCooldown = w.fireRate; vm.inspectTimer = 0; localProtectUntil = 0;
@@ -8458,7 +8484,7 @@
     } else if (playerHits) gunHit(vm.current, playerHits);   // a bot or player hit counts too (one per player hit)
     w.lastFiredAt = elapsedTime;
     addRecoil(w);
-    if (!SETTINGS.unlimitedAmmo && w.ammo <= 0) autoReloadTimer = 0.25;
+    if (!unlAmmo() && w.ammo <= 0) autoReloadTimer = 0.25;
   }
 
   // Recoil climbs the aim with every shot, more with each shot of a burst, and wanders sideways;
@@ -8491,14 +8517,14 @@
     }
     if (w.fan) { vm.cylTarget += Math.PI / 3; vm.hammerT = 0; w.fannedNow = vm.fanning; }
     if (ammoBefore >= w.magSize) w.lastRoundReady = true;   // LAST ROUND needs a full magazine emptied
-    if (!SETTINGS.unlimitedAmmo) { w.ammo--; updateAmmoHud(); }
+    if (!unlAmmo()) { w.ammo--; updateAmmoHud(); }
     playShotSound(w.sound, w.soundMult || 1);
     vm.recoil = w.recoil;
     vm.camKick = w.kick;
     vm.camKickYaw = Math.random() * 2 - 1;
     vm.flashTimer = FLASH_TIME;
     muzzleFlash.rotation.z = Math.random() * Math.PI;
-    const chambered = SETTINGS.unlimitedAmmo || w.ammo > 0;
+    const chambered = unlAmmo() || w.ammo > 0;
     if (w.action === "bolt") {
       vm.spentCasing = true;
       if (chambered) startBoltCycle();   // an empty mag skips to the reload, which works the bolt itself
@@ -8595,7 +8621,7 @@
     w.fannedNow = false;
 
     addRecoil(w);   // after the shot: the next one is what gets kicked
-    if (!SETTINGS.unlimitedAmmo && w.ammo <= 0) autoReloadTimer = 0.25;
+    if (!unlAmmo() && w.ammo <= 0) autoReloadTimer = 0.25;
   }
 
   // ======================================================================
@@ -8637,7 +8663,7 @@
     const spring = (t) => (t < 0.03 ? 1 - t / 0.03 : -0.2 * Math.exp(-(t - 0.03) * 14) * Math.sin((t - 0.03) * 44));   // snaps forward, overshoots, settles
     let d = 1;
     if (reload.active && reload.weapon === "crossbow") { const rs = w.reload.time / (WEAPON_BASE.crossbow.reload.time || 1.1); d = easeInOut(clamp((reload.elapsed / rs - 0.15) / 0.6)); }   // (a cocking lever speeds the draw up with the reload)
-    else if (w.ammo <= 0 && !SETTINGS.unlimitedAmmo) d = tf < 0.6 ? spring(tf) : 0;
+    else if (w.ammo <= 0 && !unlAmmo()) d = tf < 0.6 ? spring(tf) : 0;
     else if (tf < 0.95) d = tf < 0.35 ? spring(tf) : easeInOut(clamp((tf - 0.35) / 0.55));   // (unlimited ammo: it draws itself again)
     if (Math.abs(d - w.drawNow) > 0.002) { w.drawNow = d; setCrossbowDraw(d); }
   }
@@ -8647,7 +8673,7 @@
     noiseHit(2600, 1.2, 0.18 * SETTINGS.volGuns, 0.05, "highpass", 0, 0.2);
   }
   function fireBolt(w) {
-    if (!SETTINGS.unlimitedAmmo) { w.ammo--; updateAmmoHud(); if (w.mag) w.mag.visible = false; }
+    if (!unlAmmo()) { w.ammo--; updateAmmoHud(); if (w.mag) w.mag.visible = false; }
     playBoltShot();
     vm.recoil = w.recoil; vm.camKick = w.kick; vm.camKickYaw = Math.random() * 2 - 1;
     const ads = easeInOut(vm.adsProgress);
@@ -8673,7 +8699,7 @@
     if (!net.active) { const gs = gunStat("crossbow"); gs.shots++; stat("shots"); }
     w.lastFiredAt = elapsedTime;
     addRecoil(w);
-    if (!SETTINGS.unlimitedAmmo && w.ammo <= 0) autoReloadTimer = 0.25;
+    if (!unlAmmo() && w.ammo <= 0) autoReloadTimer = 0.25;
   }
   function launchBolt(w, origin, dir) {
     const k = thrownPool.find((q) => q.state === "idle") || thrownPool.reduce((a, b) => (a.age > b.age ? a : b));
@@ -8861,7 +8887,7 @@
   }
   const emptyGeo = new THREE.BufferGeometry(), _gLookAt = new THREE.Vector3();
   function fireBlastGun(kind, w) {   // the launcher and the RPG
-    if (!SETTINGS.unlimitedAmmo) { w.ammo--; updateAmmoHud(); if (w.mag && w.magSize === 1) w.mag.visible = false; }
+    if (!unlAmmo()) { w.ammo--; updateAmmoHud(); if (w.mag && w.magSize === 1) w.mag.visible = false; }
     playShotSound(w.sound, w.soundMult || 1);
     vm.recoil = w.recoil; vm.camKick = w.kick; vm.camKickYaw = Math.random() * 2 - 1;
     vm.flashTimer = FLASH_TIME;
@@ -8882,7 +8908,7 @@
     if (!net.active) { const gs = gunStat(kind); gs.shots++; stat("shots"); }
     w.lastFiredAt = elapsedTime;
     addRecoil(w);
-    if (!SETTINGS.unlimitedAmmo && w.ammo <= 0) autoReloadTimer = 0.25;
+    if (!unlAmmo() && w.ammo <= 0) autoReloadTimer = 0.25;
   }
   // the thrown grenade (G): an overarm lob on a cooldown, whatever you are holding
   let fragCd = 0, fragCharge = -1;   // fragCharge: seconds G has been held (-1: not charging); the longer you hold it, the further it goes, and from halfway the fuse burns too (cooking)
@@ -9562,7 +9588,7 @@
     id: null, code: "", sub: "race", pendingSub: "race",
     map: "arena", pendingMap: "arena",
     fill: 0, fillLevel: "medium", pendingFill: 0, pendingFillLevel: "medium", teams: false, limit: 15, pendingTeams: false, pendingLimit: 15, botCount: 0,   // team deathmatch, and first to this many kills (0 = no limit)
-    rules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false }, pendingRules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: true },   // the host's match rules
+    rules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false, guns: 0, hp: 100, ammo: false }, pendingRules: { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: true, guns: 0, hp: 100, ammo: false },   // the host's match rules
     br: false, pendingBr: false, zc: [0, 0],   // battle royale: one life, and a safe zone that closes in (its centre; its size comes from the round clock)
     ctf: false, pendingCtf: false, flags: [{ s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }, { s: 0, x: 0, y: 0, z: 0, c: null, t: 0 }], caps: [0, 0],   // capture the flag: each flag (s: 0 home, 1 carried, 2 dropped; where; who has it; the drop timer) and the captures
     gungame: false, pendingGun: false,   // gun game: every kill swaps your gun; a kill with the knife at the end wins
@@ -9573,6 +9599,7 @@
     lastTick: 0, boardTimer: 0, lastHostMsg: 0,
     practice: false,                      // a local room with bots in it: no network at all
   };
+  netRef = net;
   let uiMode = "solo";
   let localDead = false;
 
@@ -9620,15 +9647,39 @@
     dm: "Targets are off. 100 health: the sniper kills in one hit, other guns take a few, and health comes back slowly if you stay out of the fight. Only kills score, with your trick multipliers.",
   };
   // "race", "dm" or "tdm" (team deathmatch is deathmatch with teams), and a kill limit
+  // which guns a match allows travels as one whole number: bit i is WEAPON_ORDER[i]. 0 (or every gun) means no limit; a limit always keeps the knife
+  const HP_CHOICES = [50, 100, 200];
+  const GUN_MASK_ALL = (1 << WEAPON_ORDER.length) - 1, KNIFE_BIT = 1 << WEAPON_ORDER.indexOf("knife");
+  const gunMask = (ids) => ids.reduce((m, id) => (WEAPON_ORDER.includes(id) ? m | (1 << WEAPON_ORDER.indexOf(id)) : m), 0);
+  function cleanGunMask(v) {
+    if (!Number.isInteger(v) || v <= 0) return 0;
+    const m = v & GUN_MASK_ALL;   // (unknown bits dropped)
+    return m === 0 || m === GUN_MASK_ALL ? 0 : m | KNIFE_BIT;
+  }
+  // one-click setups: the guns (the knife always rides along), and what else they set (nades: the throwables left on)
+  const GUN_PRESETS = [
+    { id: "all", name: "All", guns: null, reset: true },
+    { id: "explosives", name: "Explosives", guns: ["launcher", "rpg"], nades: ["frag", "sticky", "pack"] },
+    { id: "bows", name: "Bows", guns: ["bow", "crossbow"] },
+    { id: "snipers", name: "Snipers", guns: ["rifle", "dmr", "railgun"] },
+    { id: "shotguns", name: "Shotguns", guns: ["shotgun", "combat", "sawed"] },
+    { id: "pistols", name: "Pistols", guns: ["pistol", "revolver", "mpistol"] },
+    { id: "knives", name: "Knives", guns: [], nades: [] },
+    { id: "oneshot", name: "One shot", guns: null, oneShot: true, reset: true },
+  ];
+  const presetByMask = (m) => GUN_PRESETS.find((p) => p.guns && gunMask(p.guns.concat("knife")) === m);
   const cleanRules = (r) => ({ lowGrav: !!(r && r.lowGrav), oneShot: !!(r && r.oneShot), headOnly: !!(r && r.headOnly), fastResp: !!(r && r.fastResp), siphon: !!(r && r.siphon),
+    guns: cleanGunMask(r && r.guns), hp: HP_CHOICES.includes(r && r.hp) ? r.hp : 100, ammo: !!(r && r.ammo),
     nades: r && Array.isArray(r.nades) ? THROW_KINDS.filter((k) => r.nades.includes(k)) : THROW_KINDS.slice() });   // the throwables the room allows (all, unless the host switched some off)
   const siphonDefault = (modeId) => modeId === "dm" || modeId === "koth" || modeId === "gungame" || modeId === "br";   // on by default everywhere but the team modes (and the race and range, where nobody fights)
   function chooseFill(n, level) { net.pendingFill = FILL_CHOICES.includes(n) ? n : 0; net.pendingFillLevel = BOT_LEVEL_IDS.includes(level) ? level : "medium"; }
   function chooseRules(r) { net.pendingRules = cleanRules(r); }
-  const RULE_NAMES = [["lowGrav", "low gravity"], ["oneShot", "one-shot kills"], ["headOnly", "headshots only"], ["fastResp", "fast respawn"], ["siphon", "siphon"]];
+  const RULE_NAMES = [["lowGrav", "low gravity"], ["oneShot", "one-shot kills"], ["headOnly", "headshots only"], ["fastResp", "fast respawn"], ["siphon", "siphon"], ["ammo", "unlimited ammo"]];
   const THROW_NAMES = { frag: "frag", sticky: "sticky", smoke: "smoke", flash: "flash", pack: "blast pack" };
   const ruleText = (r) => {
     const parts = RULE_NAMES.filter(([k]) => r && r[k]).map(([, n]) => n);
+    if (r && r.guns > 0) { const pr = presetByMask(r.guns); parts.unshift(pr ? pr.name.toLowerCase() + " only" : "custom guns"); }
+    if (r && r.hp && r.hp !== 100) parts.push(r.hp + " HP");
     const offs = r && Array.isArray(r.nades) ? THROW_KINDS.filter((k) => !r.nades.includes(k)) : [];
     if (offs.length === THROW_KINDS.length) parts.push("no throwables");
     else if (offs.length) parts.push("no " + offs.map((k) => THROW_NAMES[k]).join(" or "));
@@ -10251,7 +10302,7 @@
         id: String(raw.id).slice(0, 64), name: String(raw.name).replace(/[^\w \-]/g, "").slice(0, 14) || "Player",
         color: Number.isInteger(raw.color) && raw.color >= 0 && raw.color <= 0xffffff ? raw.color : 0xa0a0a8,
         score: num(raw.score), kills: num(raw.kills), deaths: num(raw.deaths), hill: Math.max(0, num(raw.hill)), gg: Math.max(0, Math.min(num(raw.gg), 12)), caps: Math.max(0, Math.min(num(raw.caps), 99)), at: typeof raw.at === "string" && AT_CODE_OK.test(raw.at) ? raw.at : "", heads: Math.max(0, num(raw.heads)), dmg: Math.max(0, num(raw.dmg)), best: Math.max(0, num(raw.best)), bstreak: Math.max(0, num(raw.bstreak)), alive: raw.alive === true,
-        hp: Math.max(0, Math.min(Number.isFinite(raw.hp) ? raw.hp : 100, 100)),
+        hp: Math.max(0, Math.min(Number.isFinite(raw.hp) ? raw.hp : maxHp(), maxHp())),
         team: raw.team === 0 || raw.team === 1 ? raw.team : -1, bot: raw.b === 1,
       };
       seen.add(e.id);
@@ -10276,6 +10327,7 @@
     mpRefreshRoomUI();
     mpRefreshScoreboard();
     ggSync();
+    gunRuleSync();
   }
 
   // damage numbers: what you just did to someone, floating up from them (white for the body, gold and bigger for the
@@ -10310,7 +10362,7 @@
   let dmgFadeTimer = 0;
   function showDamage(byId, lost) {
     dmgFlashEl.style.transition = "none";
-    dmgFlashEl.style.opacity = Math.min(0.2 + lost / 100 * 0.6, 0.75).toFixed(2);
+    dmgFlashEl.style.opacity = Math.min(0.2 + lost / maxHp() * 0.6, 0.75).toFixed(2);
     const by = net.players.get(byId);
     if (by && by.mesh) {
       const dx = by.mesh.position.x - yawObject.position.x, dz = by.mesh.position.z - yawObject.position.z;
@@ -10397,6 +10449,7 @@
 
   function teleportLocal(x, z) {
     rollRandomGun();   // (the Random loadout: every spawn, run start and map load is a new gun)
+    gunRuleSync();     // (a match that limits the guns: swap a gun it does not allow)
     yawObject.position.set(x, 0.25 + player.viewHeight, z);
     yawObject.rotation.y = Math.atan2(x, z);        // face the middle of the arena
     pitchObject.rotation.x = 0;
@@ -10452,6 +10505,7 @@
     applyCtf(m);
     net.rules = cleanRules(m.rules);
     applyRulePhysics();
+    gunRuleSync(); renderLoadout(); updateAmmoHud();
     applyHill(m);
     net.limit = Math.max(0, Math.min(Number(m.limit) || 0, 999));
     net.phase = m.phase;
@@ -10574,7 +10628,7 @@
 
       case "hp": {
         const p = net.players.get(m.id);
-        const hp = Math.max(0, Math.min(Number(m.hp) || 0, 100));
+        const hp = Math.max(0, Math.min(Number(m.hp) || 0, maxHp()));
         if (m.by === net.id) { spawnDamageNumber(p, Math.max(0, Math.min(Number(m.dmg) || 0, 999)), !!m.head, false); lifeLog.dealt.set(m.id, (lifeLog.dealt.get(m.id) || 0) + (Number(m.dmg) || 0)); }
         if (p) {
           const lost = Math.max(0, p.hp - hp);
@@ -10633,7 +10687,7 @@
       case "respawn": {
         const p = net.players.get(m.id);
         if (!Array.isArray(m.pos) || !Number.isFinite(m.pos[0]) || !Number.isFinite(m.pos[1])) break;
-        if (p) { p.alive = true; p.hp = 100; p.x = m.pos[0]; p.y = 0.25; p.z = m.pos[1]; p.snap = true; }
+        if (p) { p.alive = true; p.hp = maxHp(); p.x = m.pos[0]; p.y = 0.25; p.z = m.pos[1]; p.snap = true; }
         if (m.id === net.id) {
           localDead = false;
           lifeLogReset();
@@ -10779,7 +10833,7 @@
     const spots = currentMap.rangeSpots;
     const s = net.range && p.bot && spots ? spots[Math.max(0, p.botIndex) % spots.length] : pickSpawn(p.id, opening);
     p.alive = true; p.x = s[0]; p.y = 0.25; p.z = s[1]; p.spawnX = s[0]; p.spawnZ = s[1];
-    p.hp = 100; p.lastDamageAt = -1e9;
+    p.hp = maxHp(); p.lastDamageAt = -1e9;
     if (p.bot) botReset(p, s);
     p.protectUntil = net.sub === "dm" && !net.range && !opening ? nowMs() + PROTECT_MS : 0;   // safe for a second after a respawn, or until you shoot (the first spawn of a round has the 3-2-1 instead)
     hostBroadcast({ t: "respawn", id: p.id, pos: s, op: opening ? 1 : 0 });
@@ -10806,6 +10860,7 @@
     ctfReset();
     net.rules = cleanRules(net.pendingRules);
     applyRulePhysics();
+    gunRuleSync(); renderLoadout(); updateAmmoHud();
     net.hs = [0, -1]; net.teamHill = [0, 0];
     updateHillVis();
     net.limit = net.sub === "dm" && !net.range && !net.gungame && !net.br ? net.pendingLimit : 0;
@@ -10824,7 +10879,7 @@
     net.cd = net.range ? 0 : 3;   // the 3-2-1 (the range has none: it is practice)
     net.left = net.range ? 3599 : ROUND_SECONDS;
     net.resultsLeft = 0;
-    for (const p of net.players.values()) { p.score = 0; p.kills = 0; p.deaths = 0; p.hill = 0; p.gg = 0; p.caps = 0; p.heads = 0; p.dmg = 0; p.best = 0; p.streak = 0; p.bstreak = 0; p.alive = true; p.hp = 100; p.lastDamageAt = -1e9; }
+    for (const p of net.players.values()) { p.score = 0; p.kills = 0; p.deaths = 0; p.hill = 0; p.gg = 0; p.caps = 0; p.heads = 0; p.dmg = 0; p.best = 0; p.streak = 0; p.bstreak = 0; p.alive = true; p.hp = maxHp(); p.lastDamageAt = -1e9; }
     if (net.sub === "race") for (const t of targets) { respawnTarget(t); t.userData.respawnTimer = 1.1; }
     hostBroadcast(roundMsg(true));
     net.recentSpawns = [];
@@ -10986,7 +11041,7 @@
     p.kills++; p.score += pts;
     if (info.head) p.heads++;
     p.best = Math.max(p.best, pts); p.streak++; p.bstreak = Math.max(p.bstreak, p.streak); v.streak = 0;
-    if (rules.siphon && p.alive && p !== v) { p.hp = 100; hostBroadcast({ t: "hp", id: p.id, hp: 100, by: "", head: false, dmg: 0 }); }   // siphon: a kill refills your health
+    if (rules.siphon && p.alive && p !== v) { p.hp = maxHp(); hostBroadcast({ t: "hp", id: p.id, hp: maxHp(), by: "", head: false, dmg: 0 }); }   // siphon: a kill refills your health
     let ggWin = false;
     if (net.gungame) {
       if (info.knife && v.gg > 0) v.gg--;   // knifed: back a level
@@ -11241,7 +11296,7 @@
       for (const p of net.players.values()) if (!p.alive && now >= p.respawnAt) hostRespawn(p);
       for (const p of net.players.values()) {   // slow healing, only once they've stayed out of the fight
         const regenDelay = net.range ? 1500 : REGEN_DELAY;
-        if (p.alive && p.hp < 100 && now - p.lastDamageAt > regenDelay && now - p.lastFireAt > regenDelay) p.hp = Math.min(100, p.hp + (net.range ? 80 : REGEN_PER_SEC) * dt);
+        if (p.alive && p.hp < maxHp() && now - p.lastDamageAt > regenDelay && now - p.lastFireAt > regenDelay) p.hp = Math.min(maxHp(), p.hp + (net.range ? 80 : REGEN_PER_SEC) * dt);
       }
     }
 
@@ -11342,11 +11397,16 @@
     const g = p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg];   // (past the last gun a bot takes the knife and goes for the win)
     p.ai.gun = g; p.g = WEAPON_ORDER.indexOf(g); p.rl = 0; p.ai.ammo = g === "knife" ? 999 : baseMag(g); p.ai.reloadT = 0; p.at = randomAttachCode(g);
   }
+  // a bot's gun for a life: any of BOT_GUNS the match allows, else the knife (one place to change when bots learn more guns)
+  function botPickGun() {
+    const ok = BOT_GUNS.filter(gunAllowed);
+    return ok.length ? ok[Math.floor(Math.random() * ok.length)] : "knife";
+  }
   function botReset(p, spawn) {
     const ai = p.ai;
-    ai.gun = net.gungame ? (p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg]) : BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
+    ai.gun = net.gungame ? (p.gg >= ggOrder().length ? "knife" : ggOrder()[p.gg]) : botPickGun();
     p.g = WEAPON_ORDER.indexOf(ai.gun); p.rl = 0;
-    ai.ammo = baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0; ai.nadePlan = null;
+    ai.ammo = ai.gun === "knife" ? 999 : baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0; ai.nadePlan = null;
     p.at = randomAttachCode(ai.gun);
     ai.aimYaw = p.yaw = net.range ? Math.PI : Math.atan2(spawn[0], spawn[1]); ai.aimPitch = p.pitch = 0;   // (a dummy faces the firing line)
     ai.vy = 0; ai.path = []; ai.pi = 0; ai.repath = 0; ai.climb = null; ai.perch = null; ai.perchWait = 6 + Math.random() * 14;
@@ -11956,7 +12016,8 @@
     const warm = w.spinUp || w.charge || w.draw;   // the minigun spins up, the railgun charges and the bow draws before the first shot of a burst
     if (warm && now - (ai.lastShotAt || -1e9) > 1500 && !ai.warming) { ai.warming = true; ai.fireT = warm; return; }
     ai.warming = false; ai.lastShotAt = now;
-    ai.ammo--; p.lastFireAt = now; p.protectUntil = 0;
+    if (!(net.rules && net.rules.ammo)) ai.ammo--;
+    p.lastFireAt = now; p.protectUntil = 0;
     let gap = w.fireRate * 1.08;
     if (w.burst) {   // three quick rounds, then the gun's own pause
       if (ai.burstLeft <= 0) ai.burstLeft = w.burst;
@@ -12052,8 +12113,8 @@
   const LIMITS = [5, 10, 15, 25, 50, 0];
   const FILL_CHOICES = [0, 2, 3, 4, 6, 8];   // "fill with bots to N players" in a hosted room (0 = off)
   const BOT_LEVEL_IDS = ["easy", "medium", "hard"];
-  const NO_RULES = { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false };
-  const setup = { practice: { mode: "dm", map: "arena", limit: 15, bots: 3, level: "medium", rules: Object.assign({}, NO_RULES, { siphon: true }) }, host: { mode: "dm", map: "arena", limit: 15, fill: 0, level: "medium", rules: Object.assign({}, NO_RULES, { siphon: true }) } };
+  const NO_RULES = { lowGrav: false, oneShot: false, headOnly: false, fastResp: false, siphon: false, guns: 0, hp: 100, ammo: false };
+  const setup = { practice: { mode: "dm", map: "arena", limit: 15, bots: 3, level: "medium", preset: "all", rules: Object.assign({}, NO_RULES, { siphon: true }) }, host: { mode: "dm", map: "arena", limit: 15, fill: 0, level: "medium", preset: "all", rules: Object.assign({}, NO_RULES, { siphon: true }) } };
   (function loadSetup() {   // the last choices come back (each value is checked, so a damaged save can't break the menu)
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SETUP_KEY)); } catch (e) { /* none saved */ }
@@ -12065,6 +12126,8 @@
       if (s.map === "random" || MAPS[s.map]) d.map = s.map;
       if (LIMITS.includes(s.limit)) d.limit = s.limit;
       if (s.rules && typeof s.rules === "object") { d.rules = cleanRules(s.rules); if (s.rules.siphon === undefined) d.rules.siphon = siphonDefault(d.mode); }
+      d.preset = GUN_PRESETS.some((p) => p.id === s.preset) ? s.preset : "";   // (an old save has none: no chip lit)
+      if (!s.rules) d.preset = "all";
       if (kind === "host") {
         if (FILL_CHOICES.includes(s.fill)) d.fill = s.fill;
         if (BOT_LEVEL_IDS.includes(s.level)) d.level = s.level;
@@ -12102,7 +12165,7 @@
     if (isKothMode(d.mode) && !(MAPS[d.map] && MAPS[d.map].hill)) d.map = hillMapId() || d.map;
   }
   function openSetup(kind) {
-    const base = kind === "practice" ? setup.practice : kind === "host" ? setup.host : { mode: pendingModeValue(), map: net.pendingMap, limit: net.pendingLimit, rules: net.pendingRules, fill: net.pendingFill, level: net.pendingFillLevel };
+    const base = kind === "practice" ? setup.practice : kind === "host" ? setup.host : { mode: pendingModeValue(), map: net.pendingMap, limit: net.pendingLimit, rules: net.pendingRules, fill: net.pendingFill, level: net.pendingFillLevel, preset: net.pendingRules.guns > 0 ? (presetByMask(net.pendingRules.guns) || {}).id || "" : "all" };
     ps = { kind, draft: Object.assign({}, base, { rules: Object.assign({}, base.rules) }) };
     if (kind === "practice" && ps.draft.mode === "race") ps.draft.mode = "dm";
     fixHillMap();
@@ -12169,6 +12232,44 @@
       document.getElementById(id).checked = !!d.rules[key];
       if (key !== "lowGrav") document.getElementById(id).parentElement.hidden = race;
     }
+    {   // the allowed guns: a preset chip row and a grid of gun icons (not in a gun game, which has its own pool, nor where nobody shoots)
+      const gunsOn = !race && mode.id !== "gungame";
+      document.getElementById("ps-presets-row").hidden = document.getElementById("ps-guns-row").hidden = !gunsOn;
+      const chips = document.getElementById("ps-presets");
+      chips.textContent = "";
+      for (const pr of GUN_PRESETS) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "ps-chip" + (d.preset === pr.id ? " active" : ""); b.dataset.preset = pr.id; b.textContent = pr.name;
+        b.title = pr.guns ? (pr.guns.length ? pr.guns.map((g) => WEAPONS[g].name).join(", ") + " only" : "Knife only, no throwables") : pr.oneShot ? "Every gun, one-shot kills" : "Every gun, default rules";
+        b.addEventListener("click", () => { applyGunPreset(d, pr); renderSetup(); });
+        chips.appendChild(b);
+      }
+      const grid = document.getElementById("ps-guns-grid");
+      grid.textContent = "";
+      for (const id of GUNS) {
+        const on = !d.rules.guns || ((d.rules.guns >> WEAPON_ORDER.indexOf(id)) & 1) === 1;
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "lo-gun" + (on ? " active" : ""); b.dataset.gun = id; b.title = WEAPONS[id].name + (on ? ": allowed" : ": not allowed");
+        b.innerHTML = iconSVG(id) + WEAPONS[id].name;
+        b.addEventListener("click", () => {
+          const set = GUNS.filter((g) => (g === id ? !on : !d.rules.guns || ((d.rules.guns >> WEAPON_ORDER.indexOf(g)) & 1) === 1));
+          d.rules.guns = cleanGunMask(gunMask(set.concat("knife")));
+          d.preset = ""; renderSetup();
+        });
+        grid.appendChild(b);
+      }
+      const hpRow = document.getElementById("ps-hp");
+      hpRow.textContent = "";
+      for (const v of HP_CHOICES) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "ps-chip" + (d.rules.hp === v ? " active" : ""); b.dataset.hp = String(v); b.textContent = String(v);
+        b.addEventListener("click", () => { d.rules.hp = v; d.preset = ""; renderSetup(); });
+        hpRow.appendChild(b);
+      }
+      document.getElementById("ps-hp-row").hidden = race;
+      document.getElementById("ps-r-ammo").checked = !!d.rules.ammo;
+      document.getElementById("ps-r-ammo-row").hidden = race;
+    }
     {   // the throwables, a toggle each
       const row = document.getElementById("ps-nades");
       row.textContent = "";
@@ -12178,7 +12279,7 @@
         b.type = "button"; b.className = "ps-nade" + (d.rules.nades.includes(k) ? " active" : ""); b.dataset.nade = k;
         b.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor">' + (k === "pack" ? PACK_ICON : NADE_ICONS[k]) + "</svg>" + (k === "pack" ? "Blast pack" : NADES[k].name);
         b.title = (d.rules.nades.includes(k) ? "On" : "Off") + ": click to switch";
-        b.addEventListener("click", () => { d.rules.nades = d.rules.nades.includes(k) ? d.rules.nades.filter((x) => x !== k) : THROW_KINDS.filter((x) => x === k || d.rules.nades.includes(x)); renderSetup(); });
+        b.addEventListener("click", () => { d.preset = ""; d.rules.nades = d.rules.nades.includes(k) ? d.rules.nades.filter((x) => x !== k) : THROW_KINDS.filter((x) => x === k || d.rules.nades.includes(x)); renderSetup(); });
         row.appendChild(b);
       }
       document.getElementById("ps-nades-row").hidden = race;
@@ -12190,6 +12291,13 @@
     document.getElementById("ps-go").textContent = ps.kind === "practice" ? "Start practice" : ps.kind === "host" ? "Create room" : "Use for the next round";
   }
   // the gun game's guns: a button with the icon of each gun, switched on or off (at least three stay on)
+  // a preset sets the allowed guns (and for some the throwables or one-shot kills); All and One shot first put every rule back to its default
+  function applyGunPreset(d, pr) {
+    if (pr.reset) d.rules = Object.assign({}, NO_RULES, { siphon: siphonDefault(d.mode), nades: THROW_KINDS.slice(), oneShot: !!pr.oneShot });
+    if (pr.guns) d.rules.guns = cleanGunMask(gunMask(pr.guns.concat("knife")));
+    if (pr.nades) d.rules.nades = THROW_KINDS.filter((k) => pr.nades.includes(k));
+    d.preset = pr.id;
+  }
   function renderGgPanel() {
     const box = document.getElementById("ps-gg"), show = !!ps && ps.draft.mode === "gungame";
     box.hidden = !show;
@@ -12209,10 +12317,12 @@
     }
     document.getElementById("ps-gg-note").textContent = ggPool.length + " on: each game uses all of them, roughly easiest first, then the knife.";
   }
+  document.getElementById("ps-guns-all").addEventListener("click", () => { if (ps) { ps.draft.rules.guns = 0; ps.draft.preset = ""; renderSetup(); } });
+  document.getElementById("ps-r-ammo").addEventListener("change", (e) => { if (ps) { ps.draft.rules.ammo = e.target.checked; ps.draft.preset = ""; renderSetup(); } });
   document.getElementById("ps-gg-all").addEventListener("click", () => { ggPool = GUNS.slice(); saveGgPool(); renderGgPanel(); });
   document.getElementById("ps-gg-default").addEventListener("click", () => { ggPool = ggDefaultPool(); saveGgPool(); renderGgPanel(); });
   for (const [id, key] of [["ps-r-lowgrav", "lowGrav"], ["ps-r-oneshot", "oneShot"], ["ps-r-headonly", "headOnly"], ["ps-r-fastresp", "fastResp"], ["ps-r-siphon", "siphon"]]) {
-    document.getElementById(id).addEventListener("change", (e) => { if (ps) { ps.draft.rules[key] = e.target.checked; renderSetup(); } });
+    document.getElementById(id).addEventListener("change", (e) => { if (ps) { ps.draft.rules[key] = e.target.checked; ps.draft.preset = ""; renderSetup(); } });
   }
   document.getElementById("ps-limit").addEventListener("change", (e) => { if (ps) { ps.draft.limit = parseInt(e.target.value, 10); renderSetup(); } });
   document.getElementById("ps-bots").addEventListener("change", (e) => { if (ps) { ps.draft.bots = parseInt(e.target.value, 10); renderSetup(); } });
@@ -12222,7 +12332,7 @@
     if (!ps) return;
     const d = ps.draft, kind = ps.kind;
     if (kind === "practice") { Object.assign(setup.practice, d); saveSetup(); closeSetup(); refreshMpCards(); mpBots(); }
-    else if (kind === "host") { Object.assign(setup.host, { mode: d.mode, map: d.map, limit: d.limit, rules: d.rules, fill: d.fill || 0, level: d.level }); saveSetup(); closeSetup(); refreshMpCards(); mpHost(); }
+    else if (kind === "host") { Object.assign(setup.host, { mode: d.mode, map: d.map, limit: d.limit, preset: d.preset || "", rules: d.rules, fill: d.fill || 0, level: d.level }); saveSetup(); closeSetup(); refreshMpCards(); mpHost(); }
     else { chooseMode(d.mode, d.limit); chooseMap(d.map); chooseRules(d.rules); chooseFill(d.fill, d.level); closeSetup(); refreshLobbyLine(); }
   });
   document.getElementById("ps-close").addEventListener("click", closeSetup);
@@ -12284,6 +12394,7 @@
     loadMap(resolveMapChoice(SETTINGS.map));   // back to the map picked in the menu
     applyRulePhysics();
     ggRestore();
+    gunRuleSync(); renderLoadout(); updateAmmoHud();   // (your own gun comes back when a match's gun limit ends)
     ctfDispose();
     brDispose();
     for (const t of targets) respawnTarget(t);
@@ -14742,7 +14853,7 @@
         const bw = currentWeapon();
         if (!bw.burst || reload.active || vm.switchTimer > 0 || (net.active && (localDead || net.phase !== "play" || countingDown()))) vm.burstQueue = 0;
         else if ((vm.burstTimer -= dt) <= 0) {
-          if (bw.ammo > 0 || SETTINGS.unlimitedAmmo) { fireGun(bw); vm.burstQueue--; vm.burstTimer = bw.burstGap; } else vm.burstQueue = 0;
+          if (bw.ammo > 0 || unlAmmo()) { fireGun(bw); vm.burstQueue--; vm.burstTimer = bw.burstGap; } else vm.burstQueue = 0;
         }
       }
 
@@ -14768,8 +14879,8 @@
         const me = net.active && net.sub === "dm" && !localDead ? localPlayer() : null;   // health only matters in deathmatch
         hpBarEl.hidden = !me;
         if (me) {
-          hpFillEl.style.width = me.hp.toFixed(0) + "%";
-          hpFillEl.style.background = me.hp > 60 ? "#3ddc84" : me.hp > 30 ? "#ffd24a" : "#ff4d4d";
+          hpFillEl.style.width = (me.hp / maxHp() * 100).toFixed(0) + "%";
+          hpFillEl.style.background = me.hp > maxHp() * 0.6 ? "#3ddc84" : me.hp > maxHp() * 0.3 ? "#ffd24a" : "#ff4d4d";
           hpTextEl.textContent = Math.ceil(me.hp);
         }
         speedbarEl.style.background = speed > 18 ? "#5cc8f2" : (speed > 12 ? "#5fd38a" : "#ffd24a");
