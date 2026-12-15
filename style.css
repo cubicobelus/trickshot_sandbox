@@ -25,7 +25,7 @@
   #credit { position: fixed; right: 14px; bottom: 10px; font: 600 11px var(--font-display); letter-spacing: 3px; color: var(--text-4); pointer-events: none; user-select: none; }
   @media (max-width: 1199px), (max-height: 639px) { #credit { display: none; } }   /* only where it clears the menu box */
   #instructions {
-    color: var(--white); text-align: center; max-width: 660px; padding: 22px 30px; margin: 20px;
+    color: var(--white); text-align: center; width: min(660px, calc(100vw - 100px)); padding: 22px 30px; margin: 20px;   /* (one width for both tabs, so nothing jumps as you switch) */
     background: rgba(20,20,25,0.94); border-radius: 10px; border: 1px solid var(--line-2);
   }
   #instructions h1 { margin: 0 0 8px; font-size: 26px; color: var(--gold); }
@@ -52,7 +52,7 @@
   #attach-popup .g-panel { width: min(900px, 100%); max-height: calc(100vh - 72px); overflow-y: auto; }
   #attach-open { margin-top: 8px; }
   #attach-guns { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
-  #attach-guns .lo-gun { width: 68px; }   /* (twelve guns fit on one row) */
+  #attach-guns .lo-gun { width: 68px; padding: 5px 2px 4px; font-size: 10px; letter-spacing: 0.3px; }   /* (twelve guns fit on one row; the long names inside the tile) */
   #attach-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   #attach-view { position: sticky; top: 0; }
   #attach-canvas { display: block; width: 100%; height: 280px; border-radius: 10px; border: 1px solid var(--line-1); cursor: grab; touch-action: none;
@@ -155,6 +155,7 @@
     .g-panel { width: min(1240px, 100%); }
     #glossary-list, #stats-list, #ach-list { columns: 2; column-gap: 30px; }
     #glossary-list h3, #stats-list h3, #ach-list h3 { break-after: avoid; }
+    #ach-list .ach-group { break-inside: avoid; }
     .g-row { grid-template-columns: 140px 96px 1fr; break-inside: avoid; font-size: 12px; }
   }
 
@@ -179,7 +180,17 @@
   }
   .stab:hover { color: var(--white); border-color: var(--text-4); }
   .stab.active { color: var(--sel-ink); background: var(--sel-bg); border-color: var(--sel-bg); font-weight: bold; }
-  .spanel { min-height: 150px; }
+  .spanel { height: 340px; overflow-y: auto; padding-right: 4px; }   /* one height for every tab, so the window doesn't jump as you switch (Controls, the longest, scrolls) */
+  .opt-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 2px 0 12px; }
+  .opt-list label { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.03); border: 1px solid var(--line-0); }
+  .opt-list label:hover { border-color: var(--line-2); }
+  .opt-list input { accent-color: var(--gold); cursor: pointer; margin: 2px 0 0; flex: none; }
+  .opt-list b { display: block; font-size: 12.5px; color: var(--text-1); font-weight: 600; }
+  .opt-list small { display: block; font-size: 11.5px; color: var(--text-3); line-height: 1.4; margin-top: 2px; }
+  #settings h3.set-sub { margin: 14px 0 4px; }
+  .set-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+  .set-btns .set-hint { margin: 0; }
+  .set-danger { margin-top: 10px; }
   .slider-row select {
     flex: 1; background: var(--panel-1); color: var(--text-1); border: 1px solid var(--line-2); border-radius: 4px;
     padding: 3px 6px; font: 12.5px var(--font-ui); cursor: pointer;
@@ -202,7 +213,7 @@
   .si-row select { flex: 1 1 180px; }
   .si-row input { width: 118px; }
   .si-row .btn.small { margin-left: 0; }
-  #best-clear { margin: 14px 0 0; }
+  .set-btns .btn.small, .mp-room-actions .btn.small { margin: 0; }
 
   /* controls tab: two columns of action + two input boxes */
   #bind-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 22px; margin-top: 8px; }
@@ -633,8 +644,12 @@
   .btn.small { padding: 3px 10px; font-size: 12px; margin-left: 8px; }
   .mp-status { min-height: 18px; color: var(--orange) !important; text-align: center; margin: 10px 0 0 !important; }
   .mp-status.ok { color: var(--gold) !important; }
+  .mp-status:empty { min-height: 0; margin: 0 !important; }   /* (no blank strip at the foot of the menu) */
   .mp-codebar { font-size: 14px; color: var(--text-2); text-align: center; }
   .mp-codebar b { font-size: 30px; letter-spacing: 6px; color: var(--gold); margin: 0 6px; user-select: all; }
+  .mp-codebar.practice .mp-code-label { display: none; }
+  .mp-codebar.practice b { font-size: 20px; letter-spacing: 1.5px; text-transform: uppercase; user-select: none; margin: 0; }
+  .mp-room-actions { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
   .mp-modeline { font-size: 12.5px; color: var(--text-2); text-align: center; margin-top: 4px; }
   .mp-modeline b { color: var(--white); }
   #mp-players { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; color: var(--text-1); }
@@ -677,10 +692,12 @@
   }
   #dead-screen div { font-size: 44px; font-weight: bold; letter-spacing: 4px; text-shadow: 0 0 14px var(--black); }
   #dead-screen small { font-size: 16px; margin-top: 6px; color: var(--text-1); }
-  #dead-screen #dead-recap { font-size: 13px; font-weight: normal; letter-spacing: 0.5px; text-shadow: 0 1px 3px var(--black); margin-top: 8px; line-height: 1.6; color: var(--gold-soft); }
+  #dead-screen #dead-recap { font-size: 13px; font-weight: normal; letter-spacing: 0.5px; text-shadow: 0 1px 3px var(--black); margin-top: 10px; line-height: 1.6; color: var(--gold-soft); text-align: center; }
   #dead-screen #dead-recap:empty { display: none; }
   #dead-screen #dead-recap div { font-size: 17px; font-weight: 600; letter-spacing: 0.4px; text-shadow: 0 1px 3px var(--black), 0 0 8px rgba(0,0,0,0.7); }   /* (the lines are divs too: without this they took the 44 px title style) */
   #dead-screen #dead-recap div:first-child { font-size: 20px; color: var(--white); }
+  #dead-screen .dr-facts { display: flex; justify-content: center; gap: 6px; margin: 8px 0 2px; }
+  #dead-screen .dr-facts span { font: 600 13px var(--font-ui); letter-spacing: 0.3px; color: var(--gold-soft); padding: 3px 10px; border-radius: 999px; background: rgba(11,12,15,0.55); }
 
   #scoreboard {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 25;
@@ -695,6 +712,7 @@
   #scoreboard th:first-child, #scoreboard td:first-child { text-align: left; color: var(--text-3); }
   #scoreboard tr.me td { color: var(--gold); font-weight: bold; }
   #scoreboard .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }
+  #scoreboard .crown { width: 14px; height: 14px; margin-left: 6px; vertical-align: -2px; fill: var(--gold); }
   #sb-foot { margin: 10px 0 0; text-align: center; color: var(--text-2); font-size: 13px; }
 
   /* the multiplayer menu: three big choices, and a setup window */
@@ -722,17 +740,19 @@
   .ps-card.active { border-color: var(--sel-bg); background: var(--sel-bg); }
   .ps-card.active b { color: var(--sel-ink); }
   .ps-card.active span { color: var(--line-2); }
-  .ps-maprow { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
-  #ps-maps { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 300px; }
+  .ps-maprow { display: flex; gap: 14px; align-items: flex-start; }
+  .ps-mapcol { flex: 1 1 300px; display: flex; flex-direction: column; gap: 10px; }
+  #ps-maps { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ps-mapinfo { display: flex; flex-direction: column; gap: 3px; }
+  .ps-mapinfo b { color: var(--gold); font-size: 13px; }
+  .ps-mapinfo span { font-size: 12px; color: var(--text-3); line-height: 1.4; }
   #ps-maps button { background: rgba(255,255,255,0.04); color: var(--text-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 7px 4px; cursor: pointer; font: inherit; font-size: 11px; }
   #ps-maps button canvas { width: 56px; height: 56px; border-radius: 4px; display: block; }
   #ps-maps button:hover { border-color: var(--text-3); color: var(--white); }
   #ps-maps button.active { border-color: var(--sel-bg); color: var(--sel-ink); background: var(--sel-bg); }
   #ps-maps button.off { opacity: 0.3; cursor: not-allowed; }
-  .ps-preview { display: flex; flex-direction: column; gap: 4px; width: 200px; }
-  .ps-preview canvas { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--line-2); }
-  .ps-preview b { color: var(--gold); font-size: 13px; }
-  .ps-preview span { font-size: 11.5px; color: var(--text-3); line-height: 1.35; }
+  .ps-preview { flex: none; }
+  .ps-preview canvas { width: 180px; height: 180px; border-radius: 8px; border: 1px solid var(--line-2); display: block; }
   #ps-rules { margin: 12px 0 0; }
   #ps-gg { margin: 12px 0 0; }
   #ps-gg .ps-h { margin: 0 0 2px; }
@@ -740,11 +760,24 @@
   #ps-gg-guns .lo-gun { width: 78px; }
   .ps-gg-row { display: flex; gap: 8px; }
   #ps-rules .ps-h { margin: 0 0 2px; }
-  .ps-rules-body { display: flex; gap: 18px; flex-wrap: wrap; padding: 8px 0 0; font-size: 13px; color: var(--text-2); }
+  .ps-rules-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0; font-size: 13px; color: var(--text-2); }
+  .ps-selects { display: flex; gap: 8px 22px; flex-wrap: wrap; align-items: center; }
+  .ps-line { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+  .ps-line[hidden] { display: none !important; }
+  .ps-lab { font-size: 12px; color: var(--text-3); }
   .ps-go { margin: 16px auto 0; }
-  .ps-rule-checks { display: flex; flex-wrap: wrap; gap: 6px 18px; width: 100%; }
+  /* the rules: on/off chips (the box itself sits over the whole chip, unseen, so a click anywhere toggles it) */
+  .ps-rule-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ps-rule-checks label { position: relative; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--text-3); font-size: 12px; cursor: pointer; user-select: none; }
   .ps-rule-checks label[hidden] { display: none; }
-  #play-setup select { background: var(--panel-1); color: var(--text-1); border: 1px solid var(--line-2); border-radius: 4px; padding: 2px 4px; font: inherit; margin: 0 4px; }
+  .ps-rule-checks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .ps-rule-checks label:hover { border-color: var(--text-3); color: var(--text-1); }
+  .ps-rule-checks label:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 1px; }
+  /* anything switched on in the setup (a rule, a throwable, an allowed gun) is gold; a single choice (a preset, a health) is white */
+  .ps-rule-checks label:has(input:checked), .ps-nade.active, #ps-guns-grid .lo-gun.active, #ps-gg-guns .lo-gun.active {
+    border-color: rgba(var(--gold-rgb),0.7); background: rgba(var(--gold-rgb),0.12); color: var(--gold-soft); }
+  #play-setup select { background: var(--panel-1); color: var(--text-1); border: 1px solid var(--line-2); border-radius: 5px; padding: 4px 6px; font: 12.5px var(--font-ui); margin: 0 4px; cursor: pointer; }
+  #play-setup select:hover { border-color: var(--text-3); }
   #play-setup .ps-go { display: block; text-align: center; width: 100%; max-width: 360px; padding: 13px 16px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(var(--gold-rgb),0.12);
     color: var(--gold); font-weight: bold; font-size: 16px; cursor: pointer; }
   #play-setup .ps-go:hover { background: rgba(var(--gold-rgb),0.24); }
@@ -787,27 +820,25 @@
   .as-tiles div { border: 0; background: rgba(255,255,255,0.045); }
 
   /* throwables: the host's toggles in the setup window, the grenade row in the loadout, and a flashbang's white-out */
-  #ps-nades-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  #ps-nades-row[hidden] { display: none; }
-  .ps-nades-label { font-size: 12px; color: var(--text-2); margin-right: 2px; }
   #ps-nades { display: flex; gap: 6px; flex-wrap: wrap; }
-  .ps-nade { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 6px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.04);
-    color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; text-decoration: line-through; }
+  .ps-nade { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px 4px 7px; border-radius: 6px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.04);
+    color: var(--text-4); font: inherit; font-size: 12px; cursor: pointer; }
+  .ps-nade:hover { border-color: var(--text-3); color: var(--text-1); }
   .ps-nade svg { width: 16px; height: 16px; }
-  .ps-nade.active { border-color: var(--sel-bg); background: var(--sel-bg); color: var(--sel-ink); text-decoration: none; }
   .lo-nade svg { width: 22px !important; height: 22px; }
-  #ps-presets-row, #ps-guns-row { width: 100%; }
-  #ps-presets-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  #ps-presets-row[hidden], #ps-guns-row[hidden], #ps-hp-row[hidden] { display: none; }
-  #ps-hp-row { display: inline-flex; align-items: center; gap: 6px; }
+  .lo-nade { text-transform: uppercase; }   /* (like the gun tiles above it) */
   .ps-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
   .ps-chip { padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
   .ps-chip:hover { border-color: var(--text-3); color: var(--white); }
   .ps-chip.active { border-color: var(--sel-bg); background: var(--sel-bg); color: var(--sel-ink); }
-  #ps-guns-row { display: flex; align-items: flex-start; gap: 8px; }
-  #ps-guns-grid { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
-  #ps-guns-grid .lo-gun { width: 62px; padding: 3px 2px 2px; font-size: 10px; }
-  #ps-guns-grid .lo-gun:not(.active) { opacity: 0.4; }
+  /* the allowed guns: even tiles, the name on one or two lines inside them */
+  #ps-guns-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); grid-auto-rows: 54px; gap: 5px; }
+  #ps-guns-grid .lo-gun { width: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 5px;
+    font-size: 9.5px; line-height: 1.15; text-align: center; overflow: hidden; color: var(--text-4); }
+  #ps-guns-grid .lo-gun svg { margin: 0; height: 20px; flex: none; }
+  #ps-guns-grid .lo-gun:not(.active) svg { opacity: 0.45; }
+  #ps-guns-grid #ps-guns-all { border-style: dashed; color: var(--text-2); font-size: 10.5px; }
+  #ps-guns-grid #ps-guns-all[hidden] { display: none; }
   #flash-white { position: fixed; inset: 0; background: var(--white); opacity: 0; pointer-events: none; z-index: 20; }
   #smoke-veil { position: fixed; inset: 0; background: radial-gradient(ellipse at center, var(--smoke-1) 30%, var(--smoke-2) 100%); opacity: 0; pointer-events: none; z-index: 3; }
 

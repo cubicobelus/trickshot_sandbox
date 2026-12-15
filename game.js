@@ -4511,7 +4511,7 @@
   // (a gun travels over the network as its place in this list, so new guns go at the end, after the knife, never in the middle)
   Object.assign(WEAPONS, {
     sawed: {
-      cat: "shotgun", name: "DOUBLE BARREL SHOTGUN", group: sawedGroup,
+      cat: "shotgun", name: "SAWED\u2011OFF", group: sawedGroup,
       restPos: new THREE.Vector3(0.27, -0.212, -0.332), restRot: new THREE.Euler(0.03, -0.07, 0.01),
       vmScale: 1.45, hold: { pin: [0, -0.075, 0.124], at: [0.23, -0.34, SHOULDER_Z] },
       adsPos: new THREE.Vector3(0.0, -0.05, -0.3), adsRot: new THREE.Euler(0, 0, 0),   // the bead over the rib
@@ -6103,6 +6103,12 @@
     loadoutEl.style.display = locked ? "none" : "";
     document.getElementById("attach-open").style.display = locked ? "none" : "";
   }
+  function gunsByClass() {   // every gun, grouped by kind as the More window shows them
+    const out = [];
+    for (const [, ids] of GUN_CLASSES) for (const id of ids) if (GUNS.includes(id) && !out.includes(id)) out.push(id);
+    for (const id of GUNS) if (!out.includes(id)) out.push(id);
+    return out;
+  }
   function setLoadoutPopup(open) {
     if (open) {
       loadoutGroupsEl.textContent = "";
@@ -6396,7 +6402,7 @@
   settingsTabs.forEach((tab) => tab.addEventListener("click", () => {
     settingsTabs.forEach((t) => t.classList.toggle("active", t === tab));
     settingsPanel.querySelectorAll(".spanel").forEach((p) => { p.hidden = p.dataset.panel !== tab.dataset.tab; });
-    document.getElementById("settings-reset").hidden = tab.dataset.tab === "controls";   // that tab has its own reset
+    document.getElementById("settings-reset").style.visibility = tab.dataset.tab === "controls" ? "hidden" : "";   // that tab has its own reset (its space kept, so the window keeps its height)
     stopListening();
   }));
 
@@ -9713,7 +9719,11 @@
 
   try { mpEls.name.value = localStorage.getItem(SAVE.name) || ""; } catch (e) { /* storage can be blocked */ }
   function myName() {
-    const n = mpEls.name.value.replace(/[^\w \-]/g, "").trim().slice(0, 14) || "Player" + Math.floor(Math.random() * 900 + 100);
+    if (!mpEls.name.value.replace(/[^\w \-]/g, "").trim()) {   // no name yet: a made-up one, put in the box (and kept) so you can see it and change it
+      const a = ["Swift", "Lucky", "Silent", "Rapid", "Bold", "Sly", "Steady", "Wild"], b = ["Falcon", "Otter", "Viper", "Lynx", "Raven", "Fox", "Badger", "Heron"];
+      mpEls.name.value = a[Math.floor(Math.random() * a.length)] + b[Math.floor(Math.random() * b.length)];
+    }
+    const n = mpEls.name.value.replace(/[^\w \-]/g, "").trim().slice(0, 14);
     try { localStorage.setItem(SAVE.name, mpEls.name.value.trim()); } catch (e) { /* ignore */ }
     return n;
   }
@@ -10444,7 +10454,7 @@
     camera.rotation.z = 0;
     if (t.mesh) t.mesh.visible = false;
     const gun = WEAPONS[WEAPON_ORDER[t.g]];
-    deadSpecEl.textContent = "Watching " + t.name + (gun ? " \u00b7 " + gun.name : "") + " \u00b7 " + Math.ceil(t.hp) + " HP";
+    deadSpecEl.textContent = "Watching " + t.name + (gun ? " \u00b7 " + gunLabel(WEAPON_ORDER[t.g]) : "") + " \u00b7 " + Math.ceil(t.hp) + " HP";
   }
   const _specTo = new THREE.Vector3();
 
@@ -10453,15 +10463,16 @@
   function lifeLogReset() { lifeLog.dealt.clear(); lifeLog.taken.clear(); lifeLog.hits.clear(); }
   function deathRecap(k, m) {
     const lines = [];
-    const gun = WEAPONS[m.w] ? WEAPONS[m.w].name : m.w === "frag" ? "Grenade" : m.w === "sticky" ? "Sticky grenade" : m.knife ? "Knife" : "";
+    // the first line is how (gun, headshot, distance); the rest are short facts shown side by side under it
+    const gun = WEAPONS[m.w] ? gunLabel(m.w) : m.w === "frag" ? "Grenade" : m.w === "sticky" ? "Sticky grenade" : m.knife ? "Knife" : "";
     let dist = null;
     if (k) dist = Math.hypot(k.x - yawObject.position.x, k.z - yawObject.position.z);
-    lines.push((gun ? gun : "A hit") + (m.head && !m.knife ? " (headshot)" : "") + (dist !== null ? " from " + Math.round(dist) + " m" : ""));
+    lines.push([gun || "A hit", m.head && !m.knife ? "headshot" : "", dist !== null ? Math.round(dist) + " m" : ""].filter(Boolean).join(" \u00b7 "));
     const took = lifeLog.taken.get(m.k) || 0, hits = (lifeLog.hits.get(m.k) || 0) + 1;   // (the killing hit is the last one)
-    if (hits > 1) lines.push("They hit you " + hits + " times for " + Math.round(took + (Number(m.dmg) || 0)) + " in all");
+    if (hits > 1) lines.push(hits + " hits on you");
     const dealt = lifeLog.dealt.get(m.k) || 0;
-    lines.push(dealt > 0 ? "You hit them for " + Math.round(dealt) : "You didn't land a hit on them");
-    if (k && k.alive && k.hp > 0) lines.push("They have " + Math.round(k.hp) + " health left");
+    lines.push("You dealt " + Math.round(dealt));
+    if (k && k.alive && k.hp > 0) lines.push("They have " + Math.round(k.hp) + " HP");
     return lines;
   }
   function setLocalDead(by, killerId, recapLines) {
@@ -10473,15 +10484,40 @@
     cancelReload();
     streak = 0; streakEl.textContent = 0;
     mpEls.deadBy.textContent = by ? "by " + by : "";
-    document.getElementById("dead-recap").innerHTML = (recapLines || []).map((l) => "<div>" + esc(l) + "</div>").join("");
+    const rl = recapLines || [];
+    document.getElementById("dead-recap").innerHTML = rl.length ? "<div>" + esc(rl[0]) + "</div>" + (rl.length > 1 ? '<p class="dr-facts">' + rl.slice(1).map((l) => "<span>" + esc(l) + "</span>").join("") + "</p>" : "") : "";
     mpEls.dead.hidden = false;
+  }
+
+  // The way to face at a spawn: towards the middle of the map, unless a wall, rock or rise is close in front, then the
+  // nearest direction with a long clear view (a spawn should never open with your nose against a wall).
+  const _faceRay = new THREE.Ray(), _faceHit = new THREE.Vector3();
+  function viewClear(x, z, yaw, far) {
+    _faceRay.origin.set(x, 1.6, z);
+    _faceRay.direction.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    let d = far;
+    for (const list of [wallBoxes, rampRayBoxes]) for (const box of list) {
+      if (box.max.y < 1.2) continue;   // (low cover you can see over)
+      if (rayHitBox(_faceRay, box, _faceHit)) d = Math.min(d, _faceHit.distanceTo(_faceRay.origin));
+    }
+    return d;
+  }
+  function spawnFacing(x, z) {
+    const mid = Math.atan2(x, z);
+    if (Math.hypot(x, z) < 2 || viewClear(x, z, mid, 12) >= 12) return mid;
+    let best = mid, bestScore = -1e9;
+    for (let k = -8; k < 8; k++) {
+      const off = k * Math.PI / 8, sc = viewClear(x, z, mid + off, 24) - Math.abs(off) * 3;
+      if (sc > bestScore) { bestScore = sc; best = mid + off; }
+    }
+    return best;
   }
 
   function teleportLocal(x, z) {
     rollRandomGun();   // (the Random loadout: every spawn, run start and map load is a new gun)
     gunRuleSync();     // (a match that limits the guns: swap a gun it does not allow)
     yawObject.position.set(x, 0.25 + player.viewHeight, z);
-    yawObject.rotation.y = Math.atan2(x, z);        // face the middle of the arena
+    yawObject.rotation.y = spawnFacing(x, z);       // face the middle of the arena, or the nearest open view if a wall is in the way
     pitchObject.rotation.x = 0;
     player.lastYaw = yawObject.rotation.y;
     player.feetY = 0.25;
@@ -11486,7 +11522,7 @@
     p.g = WEAPON_ORDER.indexOf(ai.gun); p.rl = 0;
     ai.ammo = ai.gun === "knife" ? 999 : baseMag(ai.gun); ai.reloadT = 0; ai.fireT = 1 + Math.random(); ai.burstLeft = 0; ai.seeT = 0; ai.nadePlan = null;
     p.at = net.jugg && net.juggId === p.id ? "" : randomAttachCode(ai.gun);   // (the juggernaut's minigun is stock)
-    ai.aimYaw = p.yaw = net.range ? Math.PI : Math.atan2(spawn[0], spawn[1]); ai.aimPitch = p.pitch = 0;   // (a dummy faces the firing line)
+    ai.aimYaw = p.yaw = net.range ? Math.PI : spawnFacing(spawn[0], spawn[1]); ai.aimPitch = p.pitch = 0;   // (a dummy faces the firing line)
     ai.vy = 0; ai.path = []; ai.pi = 0; ai.repath = 0; ai.climb = null; ai.perch = null; ai.perchWait = 6 + Math.random() * 14;
     ai.lift = null; ai.boost = null; ai.seen = null;
   }
@@ -12314,7 +12350,8 @@
     mpEnter("host", "BOTS");
     net.lastTick = nowMs();
     for (let i = 0; i < count; i++) addBot(i, level).botIndex = i;
-    mpEls.roomCode.textContent = "Practice";
+    mpEls.roomCode.textContent = "Practice vs bots";
+    document.getElementById("mp-codebar").classList.add("practice");   // (no code to share: a title instead)
     mpEls.copyBtn.hidden = true; mpEls.settingsBtn.hidden = true;
     hostStartRound();
     mpRefreshRoomUI();
@@ -12333,8 +12370,8 @@
     { id: "tkoth", name: "Team King of the Hill", short: "Your team holds the hill", hill: true },
     { id: "br", name: "Battle royale", short: "One life, a closing zone, last one standing" },
     { id: "ctf", name: "Capture the flag", short: "Take their flag home", flags: true },
-    { id: "gungame", name: "Gun game", short: "Every kill swaps your gun; finish with the knife" },
-    { id: "jugg", name: "Juggernaut", short: "One tank with a minigun: kill it to take over" },
+    { id: "gungame", name: "Gun game", short: "A new gun every kill, then the knife" },
+    { id: "jugg", name: "Juggernaut", short: "Kill the minigun tank to become it" },
     { id: "range", name: "Shooting range", short: "Dummies at set distances: every hit shows its damage", host: false },
   ];
   const modeById = (id) => MODES.find((m) => m.id === id) || MODES[1];
@@ -12486,6 +12523,7 @@
         });
         grid.appendChild(b);
       }
+      grid.appendChild(psGunsAll); psGunsAll.hidden = !d.rules.guns;   // (the last tile, only while some gun is off)
       const hpRow = document.getElementById("ps-hp");
       hpRow.textContent = "";
       for (const v of HP_CHOICES) {
@@ -12545,7 +12583,8 @@
     }
     document.getElementById("ps-gg-note").textContent = ggPool.length + " on: each game uses all of them, roughly easiest first, then the knife.";
   }
-  document.getElementById("ps-guns-all").addEventListener("click", () => { if (ps) { ps.draft.rules.guns = 0; ps.draft.preset = ""; renderSetup(); } });
+  const psGunsAll = document.getElementById("ps-guns-all");
+  psGunsAll.addEventListener("click", () => { if (ps) { ps.draft.rules.guns = 0; ps.draft.preset = ""; renderSetup(); } });
   document.getElementById("ps-r-ammo").addEventListener("change", (e) => { if (ps) { ps.draft.rules.ammo = e.target.checked; ps.draft.preset = ""; renderSetup(); } });
   document.getElementById("ps-gg-all").addEventListener("click", () => { ggPool = GUNS.slice(); saveGgPool(); renderGgPanel(); });
   document.getElementById("ps-gg-default").addEventListener("click", () => { ggPool = ggDefaultPool(); saveGgPool(); renderGgPanel(); });
@@ -12594,6 +12633,7 @@
     mpEls.room.hidden = false;
     mpEls.timer.hidden = false;
     mpEls.roomCode.textContent = code;
+    document.getElementById("mp-codebar").classList.remove("practice");
     mpEls.settingsBtn.hidden = role !== "host";
     mpEls.copyBtn.hidden = false;
     refreshLobbyLine();
@@ -13053,10 +13093,10 @@
     else if (koth && net.teams) title += " \u00b7 " + TEAM_NAMES[0] + " " + Math.floor(net.teamHill[0]) + " \u2013 " + Math.floor(net.teamHill[1]) + " " + TEAM_NAMES[1];
     else if (dm && net.teams) title += " \u00b7 " + TEAM_NAMES[0] + " " + teamKills(0) + " \u2013 " + teamKills(1) + " " + TEAM_NAMES[1];
     if (results && rows.length) {
-      if (dm && net.ctf) { const a = net.caps[0], b = net.caps[1]; title = a === b ? "Round over \u2014 a draw, " + a + " each" : "Round over \u2014 " + TEAM_NAMES[a > b ? 0 : 1] + " team wins, " + Math.max(a, b) + " to " + Math.min(a, b); }
-      else if (koth && net.teams) { const a = net.teamHill[0], b = net.teamHill[1]; title = Math.floor(a) === Math.floor(b) ? "Round over \u2014 a draw" : "Round over \u2014 " + TEAM_NAMES[a > b ? 0 : 1] + " team holds the hill, " + Math.floor(Math.max(a, b)) + " to " + Math.floor(Math.min(a, b)); }
-      else if (dm && net.teams) { const a = teamKills(0), b = teamKills(1); title = a === b ? "Round over \u2014 a draw, " + a + " each" : "Round over \u2014 " + TEAM_NAMES[a > b ? 0 : 1] + " team wins, " + Math.max(a, b) + " to " + Math.min(a, b); }
-      else title = "Round over \u2014 " + rows[0].name + " wins";
+      if (dm && net.ctf) { const a = net.caps[0], b = net.caps[1]; title = a === b ? "A draw, " + a + " each" : TEAM_NAMES[a > b ? 0 : 1] + " team wins, " + Math.max(a, b) + " to " + Math.min(a, b); }
+      else if (koth && net.teams) { const a = net.teamHill[0], b = net.teamHill[1]; title = Math.floor(a) === Math.floor(b) ? "A draw" : TEAM_NAMES[a > b ? 0 : 1] + " team holds the hill, " + Math.floor(Math.max(a, b)) + " to " + Math.floor(Math.min(a, b)); }
+      else if (dm && net.teams) { const a = teamKills(0), b = teamKills(1); title = a === b ? "A draw, " + a + " each" : TEAM_NAMES[a > b ? 0 : 1] + " team wins, " + Math.max(a, b) + " to " + Math.min(a, b); }
+      else title = rows[0].name + " wins";
     }
     mpEls.boardTitle.textContent = title;
     // the columns depend on the mode: deathmatch shows the whole fight, King of the Hill leads with hill time
@@ -13064,15 +13104,15 @@
     const cols = dm && net.br ? [["Status", (p) => (p.alive ? "alive" : "out")], ["Kills", (p) => p.kills], ["Dmg", (p) => n(p.dmg)]]
       : dm && net.ctf ? [["Caps", (p) => p.caps], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["Dmg", (p) => n(p.dmg)]]
       : ggm ? [["Guns", (p) => Math.min(p.gg, ggOrder().length + 1) + "/" + (ggOrder().length + 1)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["Dmg", (p) => n(p.dmg)]]
-      : koth ? [["Hill", (p) => Math.floor(p.hill)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "-")]]
-      : jgm ? [["Points", (p) => p.kills], ["Score", (p) => n(p.score)], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)]]   // (a point for each kill made as the juggernaut)
-      : dm ? [["Score", (p) => n(p.score)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["HS", (p) => p.heads], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "-")], ["Streak", (p) => p.bstreak]]
+      : koth ? [["Hill", (p) => Math.floor(p.hill)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "0")]]
+      : jgm ? [["Points", (p) => p.kills], ["Deaths", (p) => p.deaths], ["Dmg", (p) => n(p.dmg)]]   // (a point for each kill made as the juggernaut)
+      : dm ? [["Score", (p) => n(p.score)], ["Kills", (p) => p.kills], ["Deaths", (p) => p.deaths], ["K/D", kd], ["HS", (p) => p.heads], ["Dmg", (p) => n(p.dmg)], ["Best", (p) => (p.best ? n(p.best) : "0")], ["Streak", (p) => p.bstreak]]
       : [["Score", (p) => n(p.score)], ["Hits", (p) => p.kills]];
     mpEls.boardHead.innerHTML = "<th>#</th><th>Player</th>" + cols.map((c) => "<th>" + c[0] + "</th>").join("");
     mpEls.boardBody.innerHTML = rows.map((p, i) => {
       const hex = "#" + p.color.toString(16).padStart(6, "0");
       return '<tr class="' + (p.id === net.id ? "me" : "") + '"><td>' + (i + 1) + '</td><td><span class="dot" style="background:' + hex + '"></span>' +
-        esc(p.name) + (jgm && p.id === net.juggId ? ' <span class="tag">JUGG</span>' : "") + "</td>" + cols.map((c) => "<td>" + c[1](p) + "</td>").join("") + "</tr>";
+        esc(p.name) + (jgm && p.id === net.juggId ? ' <svg class="crown" viewBox="0 0 64 64" aria-label="Juggernaut"><path d="M8 50V22l12 12 12-22 12 22 12-12v28z"/></svg>' : "") + "</td>" + cols.map((c) => "<td>" + c[1](p) + "</td>").join("") + "</tr>";
     }).join("");
     mpEls.boardFoot.textContent = results ? "Next round in " + Math.max(0, Math.ceil(net.resultsLeft)) + "s" : "";
   }
@@ -13241,7 +13281,9 @@
     return h ? h + " h " + (m % 60) + " min" : m + " min " + Math.floor(sec % 60) + " s";
   }
   const num = (n) => Math.round(n).toLocaleString();
-  const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "-");
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "0%");
+  const GUN_ACRONYMS = new Set(["AK", "SMG", "DMR", "LMG", "RPG"]);
+  const gunLabel = (id) => WEAPONS[id].name.split(" ").map((w) => (GUN_ACRONYMS.has(w) ? w : w[0] + w.slice(1).toLowerCase())).join(" ");   // "Dual SMG", "Sawed-off": for lists in ordinary type
   function buildStats() {
     saveStats();
     const S = stats;
@@ -13254,22 +13296,22 @@
         ["Score Attack runs", num(S.runs), ""],
       ]],
       ["Records", [
-        ["Best trickshot", bestShot.points ? num(bestShot.points) + " points" : "-", bestShot.points ? bestShot.mult.toFixed(2) + "x" + (Number.isFinite(bestShot.dist) ? " - " + Math.round(bestShot.dist) + "m" : "") : ""],
-        ["Highest multiplier", S.bestMult ? S.bestMult.toFixed(2) + "x" : "-", ""],
-        ["Longest shot", S.longestShot ? Math.round(S.longestShot) + " m" : "-", "a gun hit or a thrown knife"],
+        ["Best trickshot", bestShot.points ? num(bestShot.points) + " points" : "None yet", bestShot.points ? bestShot.mult.toFixed(2) + "x" + (Number.isFinite(bestShot.dist) ? " - " + Math.round(bestShot.dist) + "m" : "") : ""],
+        ["Highest multiplier", S.bestMult ? S.bestMult.toFixed(2) + "x" : "None yet", ""],
+        ["Longest shot", S.longestShot ? Math.round(S.longestShot) + " m" : "None yet", "a gun hit or a thrown knife"],
         ["Longest streak", num(S.longestStreak), ""],
-        ["Biggest combo", S.bestCombo ? S.bestCombo + " hits" : "-", "hits in one jump"],
+        ["Biggest combo", S.bestCombo ? S.bestCombo + " hits" : "None yet", "hits in one jump"],
         ["Top speed", S.topSpeed.toFixed(1) + " u/s", ""],
       ]],
       ["Records by map", MAP_ORDER.concat(Object.keys(MAPS).filter((id) => !MAP_ORDER.includes(id))).filter((id) => mapRecs[id] && (mapRecs[id].shot || mapRecs[id].streak)).map((id) => {
         const r = mapRecs[id];
-        return [MAPS[id].name, r.shot ? num(r.shot.points) + " pts" : "-", (r.shot ? r.shot.mult.toFixed(2) + "x" + (Number.isFinite(r.shot.dist) ? " - " + Math.round(r.shot.dist) + " m" : "") + ", " : "") + "longest streak " + r.streak];
+        return [MAPS[id].name, r.shot ? num(r.shot.points) + " pts" : "No shot", (r.shot ? r.shot.mult.toFixed(2) + "x" + (Number.isFinite(r.shot.dist) ? " - " + Math.round(r.shot.dist) + " m" : "") + ", " : "") + "longest streak " + r.streak];
       })],
       ["Targets", [["red", "normal"], ["orange", "moving"], ["blue", "small"], ["purple", "tiny"]].map(([c, k]) =>
         [c[0].toUpperCase() + c.slice(1), num(S.kinds[k] || 0), ""])],
       ["Guns", GUNS.map((id) => {
         const g = S.guns[id] || { shots: 0, hits: 0, points: 0 };
-        return [WEAPONS[id].name, num(g.points) + " pts", num(g.hits) + " hits, " + pct(g.hits, g.shots) + " of " + num(g.shots) + " shots"];
+        return [gunLabel(id), num(g.points) + " pts", g.shots ? num(g.hits) + " of " + num(g.shots) + " shots hit, " + pct(g.hits, g.shots) : "Not fired yet"];
       }).concat([["Knife", num(S.knifeSwingHits) + " swings", num(S.knifeThrowHits) + " of " + num(S.knifeThrows) + " throws hit"]])],
       ["Movement", [
         ["Distance travelled", S.distance >= 1000 ? (S.distance / 1000).toFixed(2) + " km" : num(S.distance) + " m", ""],
@@ -13420,13 +13462,12 @@
   function buildAchievements() {
     const list = document.getElementById("ach-list");
     list.textContent = "";
-    let group = null;
+    const groups = new Map();   // each group once, in the order it first shows up, its heading kept with its rows
     for (const a of ACHIEVEMENTS) {
-      if (a.group !== group) {
-        group = a.group;
-        const h = document.createElement("h3");
-        h.textContent = group;
-        list.appendChild(h);
+      if (!groups.has(a.group)) {
+        const box = document.createElement("div"); box.className = "ach-group";
+        const h = document.createElement("h3"); h.textContent = a.group;
+        box.appendChild(h); list.appendChild(box); groups.set(a.group, box);
       }
       const done = achDone[a.id];
       const row = document.createElement("div");
@@ -13447,7 +13488,7 @@
       }
       const when = document.createElement("small"); when.className = "ach-when"; when.textContent = done || "";
       row.append(mark, body, when);
-      list.appendChild(row);
+      groups.get(a.group).appendChild(row);
     }
   }
   function setAchievements(open) { if (open) buildAchievements(); achEl.hidden = !open; }
@@ -13673,7 +13714,7 @@
     const stats = document.getElementById("r-stats");
     stats.textContent = "";
     for (const [label, value] of [["hits", entry.hits], ["shots fired", run.shots],
-      ["accuracy", run.shots ? Math.round(entry.acc * 100) + "%" : "-"], ["gun", entry.gun]]) {
+      ["accuracy", run.shots ? Math.round(entry.acc * 100) + "%" : "0%"], ["gun", entry.gun]]) {
       const d = document.createElement("div");
       const b = document.createElement("b"); b.textContent = value;
       d.append(b, label);
@@ -13901,7 +13942,7 @@
   function renderAttachStats() {
     const g = stats.guns[attachGun] || { shots: 0, hits: 0, points: 0 }, box = document.getElementById("attach-stats");
     const n = (v) => Math.round(v).toLocaleString();
-    const tiles = [["Accuracy", g.shots ? Math.round(g.hits / g.shots * 100) + "%" : "-"], ["Hits", n(g.hits)], ["Shots", n(g.shots)], ["Points", n(g.points)]];
+    const tiles = [["Accuracy", g.shots ? Math.round(g.hits / g.shots * 100) + "%" : "0%"], ["Hits", n(g.hits)], ["Shots", n(g.shots)], ["Points", n(g.points)]];
     const all = Object.values(ATTACHMENTS[attachGun] || {}).flat(), locked = all.filter((o) => !attachUnlocked(attachGun, o)).sort((x, y) => x.need - y.need);
     const next = locked[0];
     box.innerHTML = '<div class="as-tiles">' + tiles.map(([k, v]) => "<div><b>" + v + "</b><span>" + k + "</span></div>").join("") + "</div>" +
@@ -13913,7 +13954,7 @@
   function renderAttach() {
     const gunsEl = document.getElementById("attach-guns"), slotsEl = document.getElementById("attach-slots"), skinsEl = document.getElementById("attach-skins");
     gunsEl.textContent = ""; slotsEl.textContent = ""; skinsEl.textContent = "";
-    for (const g of GUNS) {
+    for (const g of gunsByClass()) {   // (in the same order as the More window: by kind)
       const b = document.createElement("button");
       b.type = "button"; b.dataset.gun = g; b.className = "lo-gun" + (g === attachGun ? " active" : "");
       b.innerHTML = iconSVG(g) + WEAPONS[g].name;
@@ -15046,6 +15087,38 @@
   // A phone gets a full screen that says the game needs a keyboard and mouse, over a drone flying slow arcs over the
   // maps in turn (a fade to black between them). Nothing else runs: no menu, no player, no HUD.
   const DRONE_MAPS = ["arena", "harbour", "rooftops", "canyon", "summit", "greenhouse", "courtyard", "icelake"], DRONE_STAY = 22;   // seconds on each map
+  // A fly-over camera: a slow arc round the middle of the map, well above the walls, looking across it a little ahead of
+  // the way it flies. k runs 0..1 over one pass. Used by the phone screen, behind the first menu and behind a match's results.
+  function flyPose(cam, k, a0, dir) {
+    const m = currentMap, R = m.half * 0.7, a = a0 + dir * k * Math.PI * 0.75;
+    const h = Math.max(m.wallH || 10, m.targetMaxY || 8) + 4 + Math.sin(k * Math.PI * 2) * 1.5;
+    cam.position.set(Math.cos(a) * R, h, Math.sin(a) * R);
+    const la = a + dir * 1.1;
+    cam.lookAt(Math.cos(la) * R * 0.3, h * 0.2, Math.sin(la) * R * 0.3);
+    cam.rotateZ(-dir * 0.05);   // banked a little into the turn
+    const aspect = window.innerWidth / window.innerHeight;
+    if (cam.aspect !== aspect) { cam.aspect = aspect; cam.fov = aspect < 1 ? 80 : 62; cam.updateProjectionMatrix(); }   // a phone held upright: wider, so it isn't all floor
+  }
+  // the menu before you first play, and the results of a match, show the map from the fly-over instead of wherever you stand
+  const showCam = { cam: new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 500), t: 0, a0: 0.6, dir: 1, on: false, map: "" };
+  function showCamActive() {
+    if (replay.active) return false;
+    if (net.active && net.phase === "results") return true;   // (whether or not the mouse is still held)
+    return !pointerLocked && !hasPlayed && blocker.style.display !== "none";
+  }
+  function showCamFrame(dt) {
+    const on = showCamActive();
+    if (on && (!showCam.on || showCam.map !== currentMap.id)) {   // a new pass starts above your side of the map
+      showCam.t = 0; showCam.map = currentMap.id;
+      const p = yawObject.position;
+      showCam.a0 = p.x || p.z ? Math.atan2(p.z, p.x) : 0.6;
+    }
+    showCam.on = on;
+    if (!on) return null;
+    showCam.t += dt;
+    flyPose(showCam.cam, (showCam.t / 60) % 1, showCam.a0, showCam.dir);   // (a whole pass takes a minute: barely moving behind a menu)
+    return showCam.cam;
+  }
   const drone = { cam: null, t: 0, idx: 0, a0: 0, dir: 1, fadeEl: null, mapEl: null };
   function phoneScreen() {
     document.body.classList.add("phone");
@@ -15076,18 +15149,10 @@
   function droneFrame(dt) {
     drone.t += dt;
     if (drone.t >= DRONE_STAY) { drone.idx = (drone.idx + 1) % DRONE_MAPS.length; droneMap(); }
-    const m = currentMap, k = drone.t / DRONE_STAY;
+    const k = drone.t / DRONE_STAY;
     drone.fadeEl.classList.toggle("clear", drone.t > 0.15 && drone.t < DRONE_STAY - 1);
-    // a slow arc round the middle, well above the walls, looking across the map a little ahead of the way it flies
-    const R = m.half * 0.7, a = drone.a0 + drone.dir * k * Math.PI * 0.75;
-    const h = Math.max(m.wallH || 10, m.targetMaxY || 8) + 4 + Math.sin(k * Math.PI * 2) * 1.5;
     const cam = drone.cam;
-    cam.position.set(Math.cos(a) * R, h, Math.sin(a) * R);
-    const la = a + drone.dir * 1.1;
-    cam.lookAt(Math.cos(la) * R * 0.3, h * 0.2, Math.sin(la) * R * 0.3);
-    cam.rotateZ(-drone.dir * 0.05);   // banked a little into the turn
-    const aspect = window.innerWidth / window.innerHeight;
-    if (cam.aspect !== aspect) { cam.aspect = aspect; cam.fov = aspect < 1 ? 80 : 62; cam.updateProjectionMatrix(); }   // a phone held upright: wider, so it isn't all floor
+    flyPose(cam, k, drone.a0, drone.dir);
     yawObject.position.copy(cam.position);   // targets turn to face the player: on a phone, the drone (the player is never used here)
     updateTargets(dt);
     updateMovers();
@@ -15104,7 +15169,7 @@
     let dt = realDt;
     if (replay.active) { updateReplay(realDt); return; }
     // the held gun is not shown while you are dead, after a room or practice match ends, or after a Score Attack run ends (every frame, so it cannot stick)
-    viewmodelRoot.visible = !(localDead || (net.active && net.phase === "results") || run.state === "done");
+    viewmodelRoot.visible = !(localDead || (net.active && net.phase === "results") || run.state === "done" || showCam.on);
 
     if (hitStopTimer > 0) {
       hitStopTimer -= realDt;
@@ -15199,7 +15264,7 @@
 
     updateFps(realDt);
     if (pointerLocked) recordFrame(realDt);
-    renderer.render(scene, camera);
+    renderer.render(scene, showCamFrame(realDt) || camera);
     if (!shadowsBaked) { shadowsBaked = true; renderer.shadowMap.needsUpdate = true; }
   }
 

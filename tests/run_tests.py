@@ -1996,7 +1996,7 @@ def debug_site():
     hook = ("  window.__dbg = { wallBoxes, ramps, ladders, jumpPads, portals, boosts, movers, MAPS, MAP_ORDER, loadMap, navBuild, navPath, navLevelFor, "
             "WEAPONS, WEAPON_ORDER, GUNS, DAMAGE, BOT_GUNS, ggOrder, ggDefaultPool, makeGgLadder, GG_TIER, makeGgPreset, ATTACHMENTS, WEAPON_ICONS, hostDamage, SETTINGS, applyAttachments, setLoadout, "
             "targets, camera, viewmodelRoot, yawObject, pitchObject, thrownPool, stats, vm, run, player, net, rampRayBoxes, "
-            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, hostSetJugg, hostJuggLost, isJugg, iAmJugg, hostRemovePlayer, JUGG_HP_K, JUGG_SPEED_K, JUGG_SCALE, "
+            "hostStartRound, hostDealDamage, grenades, throwFrag, explodeGrenade, trickState, computeMultipliers, attachCode, pickSpawn, hostRespawn, resolveWalls, rayHitBox, wallBoxes, hostCtfTick, cleanRules, GUN_PRESETS, gunAllowed, gunRuleSync, gunMask, botPickGun, botReset, maxHp, unlAmmo, hostFillBots, syncPlayers, boardList, ctfBase, surfaceBelow, showKillBanner, ggLevelHtml, ggBotGun, botFire, hostHandle, makeGgPreset, ggParsePreset, hostSetJugg, hostJuggLost, isJugg, iAmJugg, hostRemovePlayer, JUGG_HP_K, JUGG_SPEED_K, JUGG_SCALE, spawnFacing, viewClear, "
             "FLOOR_Y, CFG, get currentMap() { return currentMap; }, get navLv() { return navLv; }, get navLinks() { return navLinks; }, "
             "get SPAWNS() { return SPAWNS; } };\n")
     i = src.rindex("  animate();\n})();")
@@ -2989,7 +2989,7 @@ def test_presets(browser, base):
         page.wait_for_timeout(100)
         names = page.eval_on_selector_all("#ps-presets .ps-chip", "els => els.map(e => e.textContent)")
         check("the preset chips are All, Explosives, Bows, Snipers, Shotguns, Pistols, Knives, One shot", names == ["All", "Explosives", "Bows", "Snipers", "Shotguns", "Pistols", "Knives", "One shot"], str(names))
-        check("the allowed-guns grid has an icon button per gun, all on at first", page.locator("#ps-guns-grid button").count() == 20 and page.locator("#ps-guns-grid button.active").count() == 20)
+        check("the allowed-guns grid has an icon button per gun, all on at first", page.locator("#ps-guns-grid button[data-gun]").count() == 20 and page.locator("#ps-guns-all").is_hidden() and page.locator("#ps-guns-grid button.active").count() == 20)
 
         def state():
             return page.evaluate("""() => ({
@@ -3366,11 +3366,63 @@ def test_phone_screen(browser, base):
     page.close()
 
 
+def test_polish(browser, base):
+    """The visual pass fixes: the shot-direction box shows, spawns face an open view, the menu keeps one width, settings keep one height, achievements head each group once, the practice lobby has a title."""
+    server, dbase, tmp = debug_site()
+    try:
+        page, errors = open_page(browser, dbase + "/index.html", 1280, 720)
+        click_tab(page, "access")
+        shown = page.is_visible("#opt-sound-cues")
+        page.check("#opt-sound-cues")
+        check("Show where shots come from can be seen and turned on", shown and page.evaluate("window.__dbg.SETTINGS.soundCues") is True)
+        page.uncheck("#opt-sound-cues")
+        heights = {}
+        for t in ("mouse", "controls", "crosshair", "view", "access", "targets", "sound", "other"):
+            click_tab(page, t)
+            heights[t] = page.evaluate("document.querySelector('#settings-popup .g-panel').offsetHeight")
+        check("the settings window keeps one height on every tab", len(set(heights.values())) == 1, str(heights))
+        page.keyboard.press("Escape"); page.wait_for_timeout(150)
+        solo = page.evaluate("document.getElementById('instructions').offsetWidth")
+        page.click('#mode-tabs .tab[data-mode="mp"]'); page.wait_for_timeout(150)
+        versus = page.evaluate("document.getElementById('instructions').offsetWidth")
+        check("the menu box is the same width on Solo and Versus", solo == versus, f"{solo} / {versus}")
+        page.click('#mode-tabs .tab[data-mode="solo"]'); page.wait_for_timeout(100)
+        page.click("#ach-open"); page.wait_for_timeout(200)
+        heads = page.eval_on_selector_all("#ach-list h3", "els => els.map(e => e.textContent)")
+        check("each achievement group has one heading", len(heads) == len(set(heads)) and len(heads) > 2, ", ".join(heads))
+        page.keyboard.press("Escape"); page.wait_for_timeout(100)
+        bad = page.evaluate("""() => {
+          const D = window.__dbg, out = [];
+          for (const id of Object.keys(D.MAPS)) {
+            if (id === "range") continue;
+            D.loadMap(id);
+            for (const s of D.SPAWNS) {
+              const d = D.viewClear(s[0], s[1], D.spawnFacing(s[0], s[1]), 24);
+              if (d < 6) out.push(id + " " + s[0].toFixed(0) + "," + s[1].toFixed(0) + ": " + d.toFixed(1) + " m");
+            }
+          }
+          D.loadMap("arena");
+          return out;
+        }""")
+        check("every spawn on every map faces at least 6 m of open view", not bad, "; ".join(bad[:8]))
+        check("the sawed-off is called that", page.evaluate("window.__dbg.WEAPONS.sawed.name") == "SAWED\u2011OFF")
+        page.click('#mode-tabs .tab[data-mode="mp"]')
+        start_practice(page, mode="dm", bots=1, level="easy")
+        page.wait_for_timeout(200)
+        title = page.inner_text("#mp-room-code")
+        check("the practice lobby shows a title, not a room code", page.evaluate("document.getElementById('mp-codebar').classList.contains('practice')") and not page.is_visible(".mp-code-label") and "practice" in title.lower(), title)
+        check("the polish checks run without errors", not errors, "; ".join(errors[:2]))
+        page.close()
+    finally:
+        server.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [test_game, test_score_attack, test_controls, test_grapple, test_first_visit, test_erase, test_bots, test_crosshair, test_scoring_extras,
-         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab, test_juggernaut, test_phone_screen]
+         test_access_and_backup, test_no_multiplayer, test_map_records, test_play_setup, test_host_bots, test_attachments, test_dev_tools, test_gamepad, test_maps, test_map_sanity, test_map_speed, test_spawns, test_shots_after_death, test_bot_aim, test_bot_nades, test_bot_explosives, test_bot_extras, test_attach_extras, test_map_tips, test_gungame_bot_knife, test_gungame_ladder, test_more_guns, test_presets, test_round_rocks, test_countdown, test_guns, test_launcher, test_flash_feedback, test_blasts, test_satchel, test_avatar_reactions, test_new_guns, test_skins, test_crossbow, test_problem_report, test_tutorial, test_sound_lab, test_juggernaut, test_phone_screen, test_polish]
 NAMES = {t.__name__[len("test_"):]: t for t in TESTS}
 QUICK = ["grapple", "first_visit", "erase", "no_multiplayer", "scoring_extras", "access_and_backup", "map_records", "play_setup", "host_bots", "attachments", "gamepad",
-         "map_sanity", "juggernaut", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab", "phone_screen"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
+         "map_sanity", "juggernaut", "map_speed", "spawns", "shots_after_death", "bot_aim", "bot_extras", "attach_extras", "map_tips", "gungame_bot_knife", "gungame_ladder", "more_guns", "presets", "round_rocks", "countdown", "guns", "launcher", "blasts", "satchel", "avatar_reactions", "new_guns", "skins", "crossbow", "problem_report", "tutorial", "sound_lab", "phone_screen", "polish"]   # --quick (about 5 minutes): leaves out the long ones (game, bots, Score Attack, controls, crosshair, every map played), which --only can still run
 FLAKY = {"bots"}   # a test that sometimes fails once because a hard bot kills the player at the wrong moment: it gets one retry
 
 
